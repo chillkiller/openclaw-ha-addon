@@ -135,7 +135,7 @@ ARG TARGETARCH
 
 # Go Runtime — official binary (Bookworm's golang-go package is Go 1.19, outdated)
 RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|arm64|;s|amd64|amd64|') \
-    && GO_VERSION=1.24.1 \
+    && GO_VERSION=1.27.4 \
     && echo "Installing Go ${GO_VERSION} for architecture: ${ARCH}" \
     && curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" \
     | tar -C /usr/local -xzf - \
