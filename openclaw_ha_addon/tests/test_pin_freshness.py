@@ -360,7 +360,7 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
         self.assertEqual(
             freshness.extract_go_pin(),
             freshness.PackagePin(
-                "go", "1.24.1", freshness.IMAGE_FAMILY, freshness.GO_ECOSYSTEM
+                "go", "1.27.4", freshness.IMAGE_FAMILY, freshness.GO_ECOSYSTEM
             ),
         )
 
@@ -471,7 +471,76 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/latest/download/bun-linu
         self.assertIn("Homebrew/brew | pin=HEAD | latest=unavailable | ERROR", stdout.getvalue())
         self.assertIn("ERROR (report-only):", stderr.getvalue())
         self.assertNotIn("refusing to pass the release gate", stderr.getvalue())
+    # --- Parser hardening (audit 2026-11-28 follow-up) ----------------------
 
+    def _write_dockerfile(self, tmp_path, body):
+        path = Path(tmp_path) / "Dockerfile"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def test_uv_flags_with_values_are_consumed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._write_dockerfile(tmp, 'RUN uv pip install --system --python 3.12 --index-url https://example.com/simple "crawl4ai==0.9.6" && echo done\n')
+            pins = freshness.extract_pypi_pins(df)
+            self.assertEqual([p.package for p in pins], ["crawl4ai"])
+
+    def test_uv_unknown_flag_fails_closed_with_named_flag(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._write_dockerfile(tmp, 'RUN uv pip install --frobnicate "crawl4ai==0.9.6"\n')
+            with self.assertRaises(freshness.PinParseError) as ctx:
+                freshness.extract_pypi_pins(df)
+            self.assertIn("--frobnicate", str(ctx.exception))
+
+    def test_uv_requirement_file_flag_fails_closed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._write_dockerfile(tmp, 'RUN uv pip install -r requirements.txt\n')
+            with self.assertRaises(freshness.PinParseError):
+                freshness.extract_pypi_pins(df)
+
+    def test_github_release_url_in_env_is_checked(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._write_dockerfile(
+                tmp,
+                'ENV BUN_URL="https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip"\n',
+            )
+            pins = freshness.extract_github_release_pins(df)
+            self.assertEqual([(p.package, p.pin) for p in pins], [("oven-sh/bun", "bun-v1.4.5")])
+
+    def test_github_release_same_repo_two_assets_allowed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._write_dockerfile(
+                tmp,
+                'RUN curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip" -o /tmp/bun.zip \\\n'
+                ' && curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-profile-linux-x64.zip" -o /tmp/bun-profile.zip\n',
+            )
+            pins = freshness.extract_github_release_pins(df)
+            self.assertEqual(len(pins), 2)
+
+    def test_github_release_duplicate_asset_fails_closed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._write_dockerfile(
+                tmp,
+                'RUN curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip" -o /tmp/a \\\n'
+                ' && curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip" -o /tmp/b\n',
+            )
+            with self.assertRaises(freshness.PinParseError):
+                freshness.extract_github_release_pins(df)
+
+    def test_github_release_empty_tag_fails_closed(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            df = self._write_dockerfile(
+                tmp,
+                'RUN curl -fSL "https://github.com/oven-sh/bun/releases/download/" -o /tmp/bun.zip\n',
+            )
+            with self.assertRaises(freshness.PinParseError):
+                freshness.extract_github_release_pins(df)
 
 if __name__ == "__main__":
     unittest.main()

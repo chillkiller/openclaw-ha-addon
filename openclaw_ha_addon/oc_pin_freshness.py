@@ -127,8 +127,37 @@ GO_VERSION_RE = re.compile(r"\bGO_VERSION=([0-9]+(?:\.[0-9]+)+)")
 GITHUB_RELEASE_URL_RE = re.compile(
     r"https://github\.com/"
     r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"
-    r"/releases/(?:(?P<latest>latest)/download|download/(?P<tag>[^/\"'\s]+))/"
+    r"/releases/(?:(?P<latest>latest)/download|download/(?P<tag>[^/\"'\s]+))"
+    r"/(?P<asset>[A-Za-z0-9_.+-]+)"
 )
+# A `releases/download/` URL whose tag segment is empty is malformed and must
+# fail closed instead of being silently ignored.
+GITHUB_BROKEN_DOWNLOAD_RE = re.compile(
+    r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+    r"/releases/download/(?=[/\"'\s]|$)"
+)
+
+
+# uv/pip flags that consume the following token as their value. Anything not
+# listed here and not self-contained via `--flag=value` is rejected with a
+# targeted error instead of a misleading "unsupported requirement" message.
+_UV_VALUE_FLAGS = frozenset({
+    "--python", "--python-version",
+    "--index-url", "--extra-index-url", "--find-links", "-f",
+    "--constraint", "-c",
+    "--requirement", "-r",
+    "--target", "--prefix",
+    "--index-strategy",
+    "--resolution",
+    "--torch-backend",
+    "--prerelease",
+})
+_UV_VALUELESS_FLAGS = frozenset({
+    "--system", "--break-system-packages", "--no-deps", "--no-cache", "--no-index",
+    "--no-cache-dir", "--upgrade", "-U", "--quiet", "-q", "--verbose",
+    "--no-compile", "--no-sources", "--no-build-isolation",
+    "--reinstall", "--force-reinstall", "--upgrade-strategy",
+})
 
 
 def _declared_string(node: ast.AST, constant_name: str) -> str:
@@ -281,11 +310,33 @@ def extract_pypi_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
         for index in range(len(tokens) - 2):
             if tokens[index:index + 3] != ["uv", "pip", "install"]:
                 continue
-            for spec in tokens[index + 3:]:
+            specs = tokens[index + 3:]
+            i = 0
+            while i < len(specs):
+                spec = specs[i]
                 if spec in ("&&", "||", ";"):
                     break
+                if spec == "-r" or spec == "--requirement":
+                    raise PinParseError(
+                        "requirement files (-r/--requirement) are not supported; "
+                        "pin every requirement inline in the Dockerfile"
+                    )
                 if spec.startswith("-"):
-                    continue
+                    if "=" in spec:
+                        i += 1
+                        continue
+                    if spec in _UV_VALUE_FLAGS:
+                        if i + 1 >= len(specs):
+                            raise PinParseError(f"{spec} requires a value")
+                        i += 2
+                        continue
+                    if spec in _UV_VALUELESS_FLAGS:
+                        i += 1
+                        continue
+                    raise PinParseError(
+                        f"unrecognized flag {spec!r} in 'uv pip install'; "
+                        "add it to _UV_VALUE_FLAGS or _UV_VALUELESS_FLAGS"
+                    )
                 match = PYPI_SPEC_RE.fullmatch(spec)
                 if not match:
                     raise PinParseError(f"unsupported or unpinned PyPI requirement: {spec!r}")
@@ -303,6 +354,7 @@ def extract_pypi_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
                         operator=match.group("operator"),
                     )
                 )
+                i += 1
     return pins
 
 
@@ -323,28 +375,40 @@ def extract_go_pin(path: Path = DOCKERFILE_PATH) -> PackagePin:
 def extract_github_release_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
     """Extract pinned GitHub release download URLs from the Dockerfile.
 
-    Every ``releases/download/<tag>/`` URL becomes a gate row checked against
-    the repository's latest release, so adding another binary download adds
-    its row automatically. An unpinned ``releases/latest/download`` URL fails
-    closed: `latest` is a moving target and would ship an unreviewed binary
-    into the image.
+    Every ``releases/download/<tag>/<asset>`` URL becomes a gate row checked
+    against the repository's latest release, so adding another binary
+    download adds its row automatically. ``RUN``, ``ENV`` and ``ARG``
+    instructions are scanned. The same repository may ship multiple distinct
+    assets; pinning the same asset twice fails closed. A
+    ``releases/download/`` URL with an empty tag fails closed. An unpinned
+    ``releases/latest/download`` URL also fails closed: `latest` is a moving
+    target and would ship an unreviewed binary into the image.
     """
 
     pins: list[PackagePin] = []
-    seen: dict[str, str] = {}
+    seen: dict[tuple[str, str], str] = {}
     unpinned: set[str] = set()
     for instruction in _dockerfile_instructions(path):
-        if instruction[:4].upper() != "RUN ":
+        keyword = instruction.split(None, 1)[0].upper() if instruction.split() else ""
+        if keyword not in ("RUN", "ENV", "ARG"):
             continue
+        if GITHUB_BROKEN_DOWNLOAD_RE.search(instruction):
+            raise PinParseError(
+                f"malformed 'releases/download/' URL (empty tag) in: {instruction.strip()!r}"
+            )
         for match in GITHUB_RELEASE_URL_RE.finditer(instruction):
             repo = match.group("repo")
+            asset = match.group("asset")
             if match.group("latest"):
                 unpinned.add(repo)
                 continue
             tag = match.group("tag")
-            if repo in seen:
-                raise PinParseError(f"duplicate GitHub release pin: {repo}")
-            seen[repo] = tag
+            key = (repo, asset)
+            if key in seen:
+                raise PinParseError(
+                    f"duplicate GitHub release pin for the same asset: {repo} {asset}"
+                )
+            seen[key] = tag
             pins.append(PackagePin(repo, tag, IMAGE_FAMILY, ecosystem=GITHUB_ECOSYSTEM))
     if unpinned:
         raise PinParseError(
