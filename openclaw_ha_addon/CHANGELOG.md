@@ -11,8 +11,13 @@ For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
 Security release: crawl4ai 0.9.6 with dependency floors for the browser stack.
 
+### Added
+
+- The release pin freshness gate now covers every bundled pin across ecosystems instead of npm only: PyPI requirements (the `uv pip install` lines in the Dockerfile) are checked against PyPI and against a curated security-floor table (crawl4ai 0.9.6, playwright 1.64.1, patchright 1.64.2, brotli 1.2.1), the Go `GO_VERSION` toolchain pin is checked against the current stable Go release, and every pinned GitHub release download (bun, uv, ttyd) is checked against its repository's latest release. Unpinned GitHub `releases/latest/download` URLs fail the gate outright, so a moving-target binary download can no longer slip into an image. Homebrew is installed from HEAD and is reported for information only; it never gates the release.
+
 ### Changed
 
+- Bun and uv are no longer fetched through the unpinned GitHub `releases/latest/download` URLs. The image pins the exact release tags bun-v1.4.5 and uv 0.13.10 (the current latest releases at build time), so every image build ships reviewed, reproducible binaries and the freshness gate can drift-check them.
 - crawl4ai is updated to 0.9.6 — a security release covering 11 advisories, among them the high-severity Brotli CVE-2026-111497. The exact pin stays on crawl4ai itself.
 - The browser-stack dependencies move from exact pins to floors matching crawl4ai 0.9.6's own requirements: playwright>=1.64.1, patchright>=1.64.2, plus an explicit brotli>=1.2.1 floor. The build still re-runs `playwright install chromium` and `patchright install chromium` afterwards, so the matching Chromium revisions are fetched into /opt/ms-playwright and /usr/bin/chromium is re-linked (browser_links.sh).
 

@@ -10,7 +10,7 @@ Each entry summarizes user-visible changes. Full engineering notes:
 
 ## [0.7.13.52] - 2026-11-28
 
-Security release: crawl4ai 0.9.6 (11 advisories, among them Brotli CVE-2026-111497 high) with browser-stack floors playwright>=1.64.1, patchright>=1.64.2 and brotli>=1.2.1; the Chromium revisions are re-synced during the build. The upstream verbose-kwarg bug remains unfixed in 0.9.6 but does not affect this deployment — no image patch needed.
+Security release: crawl4ai 0.9.6 (11 advisories, among them Brotli CVE-2026-111497 high) with browser-stack floors playwright>=1.64.1, patchright>=1.64.2 and brotli>=1.2.1; the Chromium revisions are re-synced during the build. The upstream verbose-kwarg bug remains unfixed in 0.9.6 but does not affect this deployment — no image patch needed. The bundled bun and uv binaries are now pinned to exact release tags (bun-v1.4.5, uv 0.13.10) instead of the unpinned "latest" download URLs, so every image build ships reviewed, reproducible binaries.
 
 ## [0.7.13.51] - 2026-11-28
 

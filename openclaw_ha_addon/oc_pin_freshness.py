@@ -1,9 +1,28 @@
 #!/usr/bin/env python3
-"""Check release pins against the npm registry ``latest`` dist-tag.
+"""Check release pins against their upstream registry ``latest``.
 
-This is a release-time maintenance command. It is deliberately not imported or
-executed by the image build or application startup, so the runtime remains
-pinned and reproducible. Only the Python standard library is used.
+Multi-ecosystem release-time freshness gate:
+
+- npm (registry.npmjs.org): the OpenClaw runtime pin, the ACPX/harness CLI
+  declarations parsed from the helper, and every image-global npm pin.
+- PyPI (pypi.org): every ``uv pip install`` requirement in the Dockerfile.
+  Exact pins (``==``) drift-check against PyPI ``latest``; floor pins
+  (``>=``) are validated against the curated ``PYPI_SECURITY_RELEASE_FLOORS``
+  table below, analogous to the runtime's NODE_SECURITY_RELEASE_FLOORS.
+- Go (go.dev): the Dockerfile ``GO_VERSION`` toolchain pin against the
+  current stable release list.
+- GitHub releases: every ``releases/download/<tag>/`` URL in the Dockerfile
+  (bun, uv, ttyd) is checked against the repository's latest release tag;
+  an unpinned ``releases/latest/download`` URL fails the gate.
+- Homebrew is report-only: the image installs from the installer's HEAD, so
+  the current Homebrew release is printed for information and never gates.
+
+Runtime-family (OpenClaw, ACPX) drift fails; every other drift warns unless
+``--strict`` is set. A failed lookup of a gating ecosystem makes freshness
+unknown and refuses to pass. This is a release-time maintenance command. It
+is deliberately not imported or executed by the image build or application
+startup, so the runtime remains pinned and reproducible. Only the Python
+standard library is used.
 """
 
 import argparse
@@ -23,6 +42,9 @@ ADDON_DIR = Path(__file__).resolve().parent
 HELPER_PATH = ADDON_DIR / "oc_acpx_helper.py"
 DOCKERFILE_PATH = ADDON_DIR / "Dockerfile"
 REGISTRY_ROOT = "https://registry.npmjs.org"
+PYPI_ROOT = "https://pypi.org/pypi"
+GO_DOWNLOADS_URL = "https://go.dev/dl/?mode=json"
+GITHUB_API_ROOT = "https://api.github.com/repos"
 DEFAULT_TIMEOUT_SECONDS = 10.0
 
 EXIT_OK = 0
@@ -33,8 +55,33 @@ EXIT_PIN_ERROR = 3
 RUNTIME_FAMILY = "runtime"
 HARNESS_FAMILY = "harness"
 IMAGE_FAMILY = "image"
+REPORT_FAMILY = "report"
+
+NPM_ECOSYSTEM = "npm"
+PYPI_ECOSYSTEM = "pypi"
+GO_ECOSYSTEM = "go"
+GITHUB_ECOSYSTEM = "github"
 
 IMAGE_PIN_PACKAGES = ("node-llama-cpp", "mcporter", "pnpm")
+
+# Curated Python security floors, analogous to the Node.js
+# NODE_SECURITY_RELEASE_FLOORS table shipped by the OpenClaw runtime (read by
+# oc_node_version.py). Survey 2026-11-28: crawl4ai 0.9.6 is the security
+# release covering 11 advisories (among them the high-severity Brotli
+# CVE-2026-111497); playwright>=1.64.1, patchright>=1.64.2 and brotli>=1.2.1
+# are exactly the minimums crawl4ai 0.9.6 itself requires. Keys are PEP 503
+# normalized names. load_pins() fails closed when a floor package disappears
+# from the Dockerfile; a declared requirement below its floor fails the gate.
+PYPI_SECURITY_RELEASE_FLOORS = {
+    "crawl4ai": "0.9.6",
+    "playwright": "1.64.1",
+    "patchright": "1.64.2",
+    "brotli": "1.2.1",
+}
+
+# Homebrew is installed from the installer's HEAD and has no build-time pin;
+# the gate only reports the current Homebrew release and never gates on it.
+HOMEBREW_REPO = "Homebrew/brew"
 
 
 class PinParseError(ValueError):
@@ -42,7 +89,7 @@ class PinParseError(ValueError):
 
 
 class RegistryError(RuntimeError):
-    """The current npm ``latest`` version could not be determined."""
+    """The current upstream ``latest`` version could not be determined."""
 
 
 @dataclass(frozen=True)
@@ -50,6 +97,8 @@ class PackagePin:
     package: str
     pin: str
     family: str
+    ecosystem: str = NPM_ECOSYSTEM
+    operator: str = "=="
 
 
 # Package names are constants too, so renamed scoped packages cannot silently
@@ -66,6 +115,19 @@ HELPER_PIN_DECLARATIONS = (
     ("GEMINI_PACKAGE", "GEMINI_VERSION", HARNESS_FAMILY),
     ("DROID_PACKAGE", "DROID_VERSION", HARNESS_FAMILY),
     ("IFLOW_PACKAGE", "IFLOW_VERSION", HARNESS_FAMILY),
+)
+
+PYPI_SPEC_RE = re.compile(
+    r"(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)"
+    r"(?:\[[^\]]*\])?"
+    r"(?P<operator>==|>=)"
+    r"(?P<version>[0-9][0-9A-Za-z.+_-]*)"
+)
+GO_VERSION_RE = re.compile(r"\bGO_VERSION=([0-9]+(?:\.[0-9]+)+)")
+GITHUB_RELEASE_URL_RE = re.compile(
+    r"https://github\.com/"
+    r"(?P<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"
+    r"/releases/(?:(?P<latest>latest)/download|download/(?P<tag>[^/\"'\s]+))/"
 )
 
 
@@ -110,22 +172,11 @@ def extract_helper_pins(path: Path = HELPER_PATH) -> list[PackagePin]:
     ]
 
 
-def extract_runtime_pin(path: Path = DOCKERFILE_PATH) -> PackagePin:
-    """Read the actual image install pin rather than maintaining a duplicate."""
+def _dockerfile_instructions(path: Path) -> list[str]:
+    """Join continuations and return the Dockerfile's logical instructions.
 
-    matches = [pin for pin in extract_dockerfile_pins(path) if pin.package == "openclaw"]
-    if len(matches) != 1:
-        raise PinParseError(f"expected exactly one OpenClaw image pin, found {len(matches)}")
-    return matches[0]
-
-
-def extract_dockerfile_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
-    """Extract every global npm pin from tokenized Dockerfile RUN commands.
-
-    Docker instructions are joined at continuations and shell-tokenized, not
-    executed. This is the Dockerfile counterpart of the helper's AST parsing:
-    adding another bundled global npm package automatically adds a gate row,
-    while malformed or duplicate package specifications fail closed.
+    Docker lines are joined at continuations, not executed. Malformed input
+    fails closed through PinParseError.
     """
 
     instructions: list[str] = []
@@ -145,16 +196,34 @@ def extract_dockerfile_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
         logical = ""
     if logical:
         raise PinParseError("unterminated Dockerfile continuation")
+    return instructions
 
-    pins: list[PackagePin] = []
-    seen: set[str] = set()
-    for instruction in instructions:
+
+def _tokenize_run_instructions(path: Path) -> list[list[str]]:
+    """Shell-tokenize every RUN instruction of a Dockerfile, fail closed."""
+
+    tokenized: list[list[str]] = []
+    for instruction in _dockerfile_instructions(path):
         if instruction[:4].upper() != "RUN ":
             continue
         try:
-            tokens = shlex.split(instruction[4:], posix=True)
+            tokenized.append(shlex.split(instruction[4:], posix=True))
         except ValueError as error:
             raise PinParseError(f"could not tokenize Dockerfile RUN command: {error}") from error
+    return tokenized
+
+
+def extract_dockerfile_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
+    """Extract every global npm pin from tokenized Dockerfile RUN commands.
+
+    This is the Dockerfile counterpart of the helper's AST parsing: adding
+    another bundled global npm package automatically adds a gate row, while
+    malformed or duplicate package specifications fail closed.
+    """
+
+    pins: list[PackagePin] = []
+    seen: set[str] = set()
+    for tokens in _tokenize_run_instructions(path):
         for index in range(len(tokens) - 3):
             if tokens[index:index + 3] != ["npm", "install", "-g"]:
                 continue
@@ -174,6 +243,15 @@ def extract_dockerfile_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
     return pins
 
 
+def extract_runtime_pin(path: Path = DOCKERFILE_PATH) -> PackagePin:
+    """Read the actual image install pin rather than maintaining a duplicate."""
+
+    matches = [pin for pin in extract_dockerfile_pins(path) if pin.package == "openclaw"]
+    if len(matches) != 1:
+        raise PinParseError(f"expected exactly one OpenClaw image pin, found {len(matches)}")
+    return matches[0]
+
+
 def extract_image_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
     """Return every non-runtime global npm pin shipped by the image."""
 
@@ -188,34 +266,148 @@ def extract_image_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
     return image_pins
 
 
+def extract_pypi_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
+    """Extract every ``uv pip install`` requirement from the Dockerfile.
+
+    Only ``==`` (exact pin) and ``>=`` (floor) operators are accepted; both the
+    operator and the version are preserved because floors are validated against
+    PYPI_SECURITY_RELEASE_FLOORS instead of being drift-checked. Unpinned or
+    otherwise unsupported requirement specifications fail closed.
+    """
+
+    pins: list[PackagePin] = []
+    seen: set[str] = set()
+    for tokens in _tokenize_run_instructions(path):
+        for index in range(len(tokens) - 2):
+            if tokens[index:index + 3] != ["uv", "pip", "install"]:
+                continue
+            for spec in tokens[index + 3:]:
+                if spec in ("&&", "||", ";"):
+                    break
+                if spec.startswith("-"):
+                    continue
+                match = PYPI_SPEC_RE.fullmatch(spec)
+                if not match:
+                    raise PinParseError(f"unsupported or unpinned PyPI requirement: {spec!r}")
+                name = match.group("name")
+                key = _normalize_pypi_name(name)
+                if key in seen:
+                    raise PinParseError(f"duplicate PyPI requirement: {name}")
+                seen.add(key)
+                pins.append(
+                    PackagePin(
+                        name,
+                        match.group("version"),
+                        IMAGE_FAMILY,
+                        ecosystem=PYPI_ECOSYSTEM,
+                        operator=match.group("operator"),
+                    )
+                )
+    return pins
+
+
+def extract_go_pin(path: Path = DOCKERFILE_PATH) -> PackagePin:
+    """Read the ``GO_VERSION`` toolchain pin from the Dockerfile."""
+
+    versions: list[str] = []
+    for instruction in _dockerfile_instructions(path):
+        if instruction[:4].upper() != "RUN ":
+            continue
+        versions.extend(GO_VERSION_RE.findall(instruction))
+    unique = sorted(set(versions))
+    if len(unique) != 1:
+        raise PinParseError(f"expected exactly one GO_VERSION pin, found {len(versions)}")
+    return PackagePin("go", unique[0], IMAGE_FAMILY, ecosystem=GO_ECOSYSTEM)
+
+
+def extract_github_release_pins(path: Path = DOCKERFILE_PATH) -> list[PackagePin]:
+    """Extract pinned GitHub release download URLs from the Dockerfile.
+
+    Every ``releases/download/<tag>/`` URL becomes a gate row checked against
+    the repository's latest release, so adding another binary download adds
+    its row automatically. An unpinned ``releases/latest/download`` URL fails
+    closed: `latest` is a moving target and would ship an unreviewed binary
+    into the image.
+    """
+
+    pins: list[PackagePin] = []
+    seen: dict[str, str] = {}
+    unpinned: set[str] = set()
+    for instruction in _dockerfile_instructions(path):
+        if instruction[:4].upper() != "RUN ":
+            continue
+        for match in GITHUB_RELEASE_URL_RE.finditer(instruction):
+            repo = match.group("repo")
+            if match.group("latest"):
+                unpinned.add(repo)
+                continue
+            tag = match.group("tag")
+            if repo in seen:
+                raise PinParseError(f"duplicate GitHub release pin: {repo}")
+            seen[repo] = tag
+            pins.append(PackagePin(repo, tag, IMAGE_FAMILY, ecosystem=GITHUB_ECOSYSTEM))
+    if unpinned:
+        raise PinParseError(
+            "unpinned GitHub 'latest' download URLs for: " + ", ".join(sorted(unpinned))
+        )
+    return pins
+
+
+def _normalize_pypi_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", version))
+
+
+def check_curated_floor_coverage(pins: Sequence[PackagePin]) -> None:
+    """Fail closed when a curated floor package left the Dockerfile entirely.
+
+    A floor that is deleted instead of lowered must never pass silently: the
+    gate refuses to run until the requirement (or the curated table entry) is
+    consciously restored or removed.
+    """
+
+    declared = {
+        _normalize_pypi_name(pin.package)
+        for pin in pins
+        if pin.ecosystem == PYPI_ECOSYSTEM
+    }
+    missing = sorted(set(PYPI_SECURITY_RELEASE_FLOORS) - declared)
+    if missing:
+        raise PinParseError(
+            "missing curated PyPI floor packages in the Dockerfile: " + ", ".join(missing)
+        )
+
+
 def load_pins(
     helper_path: Path = HELPER_PATH,
     dockerfile_path: Path = DOCKERFILE_PATH,
 ) -> list[PackagePin]:
+    pypi_pins = extract_pypi_pins(dockerfile_path)
+    check_curated_floor_coverage(pypi_pins)
     return [
         extract_runtime_pin(dockerfile_path),
         *extract_helper_pins(helper_path),
         *extract_image_pins(dockerfile_path),
+        *pypi_pins,
+        extract_go_pin(dockerfile_path),
+        *extract_github_release_pins(dockerfile_path),
+        PackagePin(HOMEBREW_REPO, "HEAD", REPORT_FAMILY, ecosystem=GITHUB_ECOSYSTEM),
     ]
 
 
-def fetch_latest(package: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
-    """Return the registry ``dist-tags.latest`` value or raise RegistryError."""
+def _registry_json(url: str, context: str, timeout: float):
+    """Fetch a registry JSON document or raise RegistryError."""
 
-    url = f"{REGISTRY_ROOT}/{urllib.parse.quote(package, safe='')}"
     request = urllib.request.Request(
         url,
         headers={"Accept": "application/json", "User-Agent": "openclaw-ha-addon-pin-freshness"},
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            payload = json.load(response)
-        latest = payload.get("dist-tags", {}).get("latest")
-        if not isinstance(latest, str) or not latest.strip():
-            raise RegistryError(f"{package}: registry response has no dist-tags.latest string")
-        return latest
-    except RegistryError:
-        raise
+            return json.load(response)
     except (
         urllib.error.HTTPError,
         urllib.error.URLError,
@@ -224,7 +416,92 @@ def fetch_latest(package: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
         UnicodeDecodeError,
         json.JSONDecodeError,
     ) as error:
-        raise RegistryError(f"{package}: npm registry lookup failed: {error}") from error
+        raise RegistryError(f"{context}: registry lookup failed: {error}") from error
+
+
+def fetch_latest(package: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
+    """Return the npm registry ``dist-tags.latest`` value or raise RegistryError."""
+
+    url = f"{REGISTRY_ROOT}/{urllib.parse.quote(package, safe='')}"
+    payload = _registry_json(url, package, timeout)
+    latest = payload.get("dist-tags", {}).get("latest")
+    if not isinstance(latest, str) or not latest.strip():
+        raise RegistryError(f"{package}: registry response has no dist-tags.latest string")
+    return latest
+
+
+def fetch_pypi_latest(package: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
+    """Return the PyPI release pinned by ``latest`` or raise RegistryError."""
+
+    url = f"{PYPI_ROOT}/{urllib.parse.quote(package, safe='')}/json"
+    payload = _registry_json(url, package, timeout)
+    version = payload.get("info", {}).get("version")
+    if not isinstance(version, str) or not version.strip():
+        raise RegistryError(f"{package}: PyPI response has no info.version string")
+    return version
+
+
+def fetch_go_latest(_package: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
+    """Return the newest stable Go release or raise RegistryError."""
+
+    payload = _registry_json(GO_DOWNLOADS_URL, "go", timeout)
+    if not isinstance(payload, list) or not payload:
+        raise RegistryError("go: download list response is empty or malformed")
+    version = payload[0].get("version")
+    if not isinstance(version, str) or not version.strip():
+        raise RegistryError("go: download list response has no stable version")
+    return version.removeprefix("go")
+
+
+def fetch_github_latest(repo: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
+    """Return the latest GitHub release tag of a repository or raise RegistryError.
+
+    The unauthenticated REST endpoint is rate limited (60 requests/hour); the
+    release gate makes only a handful of calls per run, which stays far below
+    that budget.
+    """
+
+    url = f"{GITHUB_API_ROOT}/{repo}/releases/latest"
+    payload = _registry_json(url, repo, timeout)
+    tag = payload.get("tag_name")
+    if not isinstance(tag, str) or not tag.strip():
+        raise RegistryError(f"{repo}: GitHub response has no tag_name string")
+    return tag
+
+
+def _display_pin(package_pin: PackagePin) -> str:
+    if package_pin.ecosystem == PYPI_ECOSYSTEM and package_pin.operator != "==":
+        return f"{package_pin.operator}{package_pin.pin}"
+    return package_pin.pin
+
+
+def _verdict(
+    package_pin: PackagePin,
+    latest: str,
+    *,
+    strict: bool,
+) -> tuple[str, str | None]:
+    """Return the verdict and an optional failure detail for one pin."""
+
+    if package_pin.family == REPORT_FAMILY:
+        return "INFO", None
+    if package_pin.ecosystem == PYPI_ECOSYSTEM:
+        curated = PYPI_SECURITY_RELEASE_FLOORS.get(_normalize_pypi_name(package_pin.package))
+        if curated is not None and _version_key(package_pin.pin) < _version_key(curated):
+            return (
+                "FAIL",
+                f"pin {package_pin.operator}{package_pin.pin} is below the curated "
+                f"security floor {curated}",
+            )
+        if package_pin.operator == ">=":
+            # A satisfied floor never drift-fails: the image build resolves the
+            # newest compatible release from PyPI at build time.
+            return "OK", None
+    if latest == package_pin.pin:
+        return "OK", None
+    if package_pin.family == RUNTIME_FAMILY or strict:
+        return "FAIL", f"pinned {package_pin.pin} lags behind latest {latest}"
+    return "WARN", None
 
 
 def check_pins(
@@ -232,6 +509,9 @@ def check_pins(
     *,
     strict: bool = False,
     registry_lookup: Callable[[str, float], str] = fetch_latest,
+    pypi_lookup: Callable[[str, float], str] = fetch_pypi_latest,
+    go_lookup: Callable[[str, float], str] = fetch_go_latest,
+    github_lookup: Callable[[str, float], str] = fetch_github_latest,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
@@ -244,30 +524,39 @@ def check_pins(
     registry_failed = False
     for package_pin in pins:
         try:
-            latest = registry_lookup(package_pin.package, timeout)
+            if package_pin.ecosystem == PYPI_ECOSYSTEM:
+                latest = pypi_lookup(package_pin.package, timeout)
+            elif package_pin.ecosystem == GO_ECOSYSTEM:
+                latest = go_lookup(package_pin.package, timeout)
+            elif package_pin.ecosystem == GITHUB_ECOSYSTEM:
+                latest = github_lookup(package_pin.package, timeout)
+            else:
+                latest = registry_lookup(package_pin.package, timeout)
         except Exception as error:  # A failed lookup must never become a silent pass.
-            registry_failed = True
+            report_only = package_pin.family == REPORT_FAMILY
+            if not report_only:
+                registry_failed = True
             print(
-                f"{package_pin.package} | pin={package_pin.pin} | latest=unavailable | ERROR",
+                f"{package_pin.package} | pin={_display_pin(package_pin)} "
+                "| latest=unavailable | ERROR",
                 file=out,
             )
-            print(f"ERROR: {error}", file=err)
+            label = "ERROR (report-only):" if report_only else "ERROR:"
+            print(f"{label} {error}", file=err)
             continue
 
-        if latest == package_pin.pin:
-            verdict = "OK"
-        elif package_pin.family == RUNTIME_FAMILY or strict:
-            verdict = "FAIL"
+        verdict, detail = _verdict(package_pin, latest, strict=strict)
+        if verdict == "FAIL":
             drift = True
-        else:
-            verdict = "WARN"
         print(
-            f"{package_pin.package} | pin={package_pin.pin} | latest={latest} | {verdict}",
+            f"{package_pin.package} | pin={_display_pin(package_pin)} | latest={latest} | {verdict}",
             file=out,
         )
+        if detail:
+            print(f"ERROR: {package_pin.package}: {detail}", file=err)
 
     if registry_failed:
-        print("ERROR: npm registry freshness is unknown; refusing to pass the release gate.", file=err)
+        print("ERROR: registry freshness is unknown; refusing to pass the release gate.", file=err)
         return EXIT_REGISTRY_ERROR
     return EXIT_DRIFT if drift else EXIT_OK
 
@@ -276,6 +565,9 @@ def main(
     argv: Sequence[str] | None = None,
     *,
     registry_lookup: Callable[[str, float], str] = fetch_latest,
+    pypi_lookup: Callable[[str, float], str] = fetch_pypi_latest,
+    go_lookup: Callable[[str, float], str] = fetch_go_latest,
+    github_lookup: Callable[[str, float], str] = fetch_github_latest,
     stdout: TextIO | None = None,
     stderr: TextIO | None = None,
 ) -> int:
@@ -303,6 +595,9 @@ def main(
         pins,
         strict=args.strict,
         registry_lookup=registry_lookup,
+        pypi_lookup=pypi_lookup,
+        go_lookup=go_lookup,
+        github_lookup=github_lookup,
         timeout=args.timeout,
         stdout=stdout,
         stderr=stderr,

@@ -127,6 +127,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # =============================================================================
 # Zone 3: Modern Toolchains (Go, Bun, uv) - Direct Binary Download
+# All three toolchains are pinned to exact versions. oc_pin_freshness.py
+# checks these pins against upstream (go.dev, GitHub releases latest); a
+# `releases/latest/download` URL here would fail the release gate.
 # =============================================================================
 ARG TARGETARCH
 
@@ -146,8 +149,8 @@ RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|arm64
        fi
 
 RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch64|;s|amd64|x64|') \
-    && echo "Installing Bun for architecture: ${ARCH}" \
-    && curl -fsSL "https://github.com/oven-sh/bun/releases/latest/download/bun-linux-${ARCH}.zip" -o /tmp/bun.zip \
+    && echo "Installing Bun 1.4.5 for architecture: ${ARCH}" \
+    && curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-${ARCH}.zip" -o /tmp/bun.zip \
     && unzip -oqd /tmp /tmp/bun.zip \
     && mv /tmp/bun-linux-${ARCH}/bun /usr/local/bin/bun \
     && chmod +x /usr/local/bin/bun \
@@ -156,8 +159,8 @@ RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch
 
 # uv (Fast Python Packages)
 RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch64|;s|amd64|x86_64|') \
-    && echo "Installing uv for architecture: ${ARCH}" \
-    && curl -fsSL "https://github.com/astral-sh/uv/releases/latest/download/uv-${ARCH}-unknown-linux-gnu.tar.gz" -o /tmp/uv.tar.gz \
+    && echo "Installing uv 0.13.10 for architecture: ${ARCH}" \
+    && curl -fsSL "https://github.com/astral-sh/uv/releases/download/0.13.10/uv-${ARCH}-unknown-linux-gnu.tar.gz" -o /tmp/uv.tar.gz \
     && tar -xzf /tmp/uv.tar.gz -C /tmp \
     && mv /tmp/uv-${ARCH}-unknown-linux-gnu/uv /usr/local/bin/uv \
     && chmod +x /usr/local/bin/uv \

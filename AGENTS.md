@@ -52,7 +52,7 @@ This applies to every agent and human contributor working in this repository. Ag
 
 ### Release freshness checklist
 
-- Before tagging a release, run `python3 openclaw_ha_addon/oc_pin_freshness.py` from the repository root. The gate covers every bundled npm pin: OpenClaw, ACPX, managed harness CLIs, and image tools. Do not tag while OpenClaw or ACPX lags behind the npm registry `latest` dist-tag; use `--strict` to fail on harness/image-tool drift too.
+- Before tagging a release, run `python3 openclaw_ha_addon/oc_pin_freshness.py` from the repository root. The gate covers every bundled pin across ecosystems: npm (OpenClaw, ACPX, managed harness CLIs, image tools), PyPI (every `uv pip install` requirement in the Dockerfile, validated against the curated `PYPI_SECURITY_RELEASE_FLOORS` table), the Go `GO_VERSION` toolchain pin, and every pinned GitHub release download (bun, uv, ttyd). Homebrew is report-only. Do not tag while OpenClaw or ACPX lags behind the npm registry `latest` dist-tag or while any curated PyPI security floor is violated; unpinned GitHub `releases/latest/download` URLs fail the gate outright. Use `--strict` to fail on harness/image-tool drift too.
 
 Capture what matters: decisions, context, things to remember. Skip secrets unless asked to keep them.
 

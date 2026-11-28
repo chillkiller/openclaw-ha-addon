@@ -1108,7 +1108,7 @@ runtime is an app update — every app release carries its pinned OpenClaw
 version (see the release notes and `DEPLOYMENT.md`). To check what your
 running container holds, use `openclaw --version` in the web terminal.
 
-Before tagging a release, maintainers run `python3 openclaw_ha_addon/oc_pin_freshness.py` from the repository root. The gate checks every bundled npm pin: OpenClaw, ACPX, all managed harness CLIs, and the image tools `node-llama-cpp`, `mcporter` and `pnpm`. The release must not be tagged while OpenClaw or ACPX lags behind the npm registry `latest` dist-tag; other harness/image-tool drift warns by default, and `--strict` makes it fatal.
+Before tagging a release, maintainers run `python3 openclaw_ha_addon/oc_pin_freshness.py` from the repository root. The gate checks every bundled pin across ecosystems: npm (OpenClaw, ACPX, all managed harness CLIs, and the image tools `node-llama-cpp`, `mcporter` and `pnpm`), PyPI (every `uv pip install` requirement in the Dockerfile, checked against `pypi.org` and the curated security-floor table `PYPI_SECURITY_RELEASE_FLOORS`: crawl4ai 0.9.6, playwright 1.64.1, patchright 1.64.2, brotli 1.2.1), the Go `GO_VERSION` toolchain pin against the current stable Go release, and every pinned GitHub release download (bun, uv, ttyd) against the repository's latest release. Homebrew is installed from HEAD and is reported for information only. The release must not be tagged while OpenClaw or ACPX lags behind the npm registry `latest` dist-tag or while a curated PyPI security floor is violated; unpinned GitHub `releases/latest/download` URLs fail the gate outright. Other harness/image-tool drift warns by default, and `--strict` makes it fatal.
 
 ### Checking your version
 
