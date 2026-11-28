@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
+## [0.7.13.52] - 2026-11-28
+
+Security release: crawl4ai 0.9.6 with dependency floors for the browser stack.
+
+### Changed
+
+- crawl4ai is updated to 0.9.6 — a security release covering 11 advisories, among them the high-severity Brotli CVE-2026-111497. The exact pin stays on crawl4ai itself.
+- The browser-stack dependencies move from exact pins to floors matching crawl4ai 0.9.6's own requirements: playwright>=1.64.1, patchright>=1.64.2, plus an explicit brotli>=1.2.1 floor. The build still re-runs `playwright install chromium` and `patchright install chromium` afterwards, so the matching Chromium revisions are fetched into /opt/ms-playwright and /usr/bin/chromium is re-linked (browser_links.sh).
+
+### Notes
+
+- verbose-patch re-check (0.9.6 wheel): the 0.9.3-era `aprocess_html() got multiple values for keyword argument 'verbose'` is still not fixed upstream — `arun(**kwargs)` still forwards caller kwargs into a call that also passes `verbose=config.verbose`. No caller in this deployment passes verbose as an arun kwarg (the CLI passes it to the constructor, where it is swallowed harmlessly), so no image patch is needed; 0.9.4 status quo. To be re-checked on the next crawl4ai bump.
+
 ## [0.7.13.51] - 2026-11-28
 
 The add-on clears state locks left behind by a crashed gateway before it repairs the retained state, so the state repair is no longer blocked by a lock of a process that no longer exists. The sidebar panel now opens a built-in tabbed launcher that follows the Home Assistant theme, and the add-on ships the official OpenClaw artwork.

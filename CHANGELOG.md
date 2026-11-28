@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Each entry summarizes user-visible changes. Full engineering notes:
 [openclaw_ha_addon/CHANGELOG.md](openclaw_ha_addon/CHANGELOG.md).
 
+## [0.7.13.52] - 2026-11-28
+
+Security release: crawl4ai 0.9.6 (11 advisories, among them Brotli CVE-2026-111497 high) with browser-stack floors playwright>=1.64.1, patchright>=1.64.2 and brotli>=1.2.1; the Chromium revisions are re-synced during the build. The upstream verbose-kwarg bug remains unfixed in 0.9.6 but does not affect this deployment — no image patch needed.
+
 ## [0.7.13.51] - 2026-11-28
 
 The add-on clears state locks left behind by a crashed gateway before it repairs the retained state, so the state repair is no longer blocked by a lock of a process that no longer exists. The sidebar panel now opens a built-in tabbed launcher that follows the Home Assistant theme, and the add-on ships the official OpenClaw artwork.

@@ -9,7 +9,7 @@ FROM ghcr.io/home-assistant/${BUILD_ARCH}-base-debian:bookworm
 
 # Labels required when not using the official GitHub builder action
 LABEL \
-  io.hass.version="0.7.13.51" \
+  io.hass.version="0.7.13.52" \
   io.hass.type="app" \
   io.hass.arch="aarch64|amd64"
 
@@ -202,15 +202,17 @@ RUN set -eux; \
 # binary layout-agnostically (chrome-linux/ on x64, chrome-linux-arm64/ on arm64;
 # the old chromium-*/chrome-linux/chrome glob matched only x64 and silently left
 # dangling symlinks on every arm64 rebuild) and FAILS THE BUILD if nothing is found.
-# Pin policy (survey 2026-10-07): playwright 1.63.0 = PyPI latest. Pins make
-# builds reproducible; version bumps are deliberate (survey + audit + owner GO).
+# Floor policy (survey 2026-11-28): playwright>=1.64.1 is the minimum required
+# by crawl4ai 0.9.6; pip resolves the newest compatible release (PyPI latest:
+# 1.65.2). The floor keeps the stack inside crawl4ai's supported range; the
+# Chromium revision re-sync happens in the install lines here and below.
 # =============================================================================
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
 # PEP 668 blocks system-wide pip on Debian Trixie.
 # --break-system-packages is safe in a Docker image (no system to break).
 COPY browser_links.sh /usr/local/bin/link-playwright-chromium
 RUN chmod +x /usr/local/bin/link-playwright-chromium && \
-    uv pip install --system --break-system-packages "playwright==1.63.0" && \
+    uv pip install --system --break-system-packages "playwright>=1.64.1" && \
     playwright install chromium --with-deps && \
     /usr/local/bin/link-playwright-chromium
 
@@ -225,9 +227,18 @@ RUN chmod +x /usr/local/bin/link-playwright-chromium && \
 # broken crawls). Re-running both installs is a no-op at revision parity and
 # closes that drift; the linker refreshes /usr/bin/chromium when the revision
 # advances.
-# Pins (survey 2026-10-07): crawl4ai 0.9.4 and patchright 1.63.0 = PyPI latest.
+# crawl4ai==0.9.6 — security release (11 advisories, among them Brotli
+# CVE-2026-111497 high, hence the explicit brotli floor). Floors
+# patchright>=1.64.2 / brotli>=1.2.1 are exactly the minimums crawl4ai 0.9.6
+# itself requires (survey 2026-11-28); crawl4ai stays pinned exactly.
+# verbose-patch check (0.9.6 wheel, 2026-11-28): upstream STILL forwards
+# arun(**kwargs) into aprocess_html() together with verbose=config.verbose,
+# so a caller passing verbose as an arun kwarg still raises TypeError — no
+# caller in this deployment does (the crwl CLI / bin helpers pass verbose
+# to the constructor, which swallows it harmlessly). No image patch needed;
+# 0.9.4 status quo. Re-check on the next crawl4ai bump.
 # =============================================================================
-RUN uv pip install --system --break-system-packages "crawl4ai==0.9.4" "patchright==1.63.0" \
+RUN uv pip install --system --break-system-packages "crawl4ai==0.9.6" "patchright>=1.64.2" "brotli>=1.2.1" \
     && python3 -c 'from importlib.metadata import version; print("crawl4ai installed: " + version("crawl4ai"))' \
     && playwright install chromium \
     && patchright install chromium \
