@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Each entry summarizes user-visible changes. Full engineering notes:
 [openclaw_ha_addon/CHANGELOG.md](openclaw_ha_addon/CHANGELOG.md).
 
+## [0.7.13.53] - 2026-11-29
+
+OpenClaw 2026.11.11 → 2026.11.12. Upstream fixes that matter for this deployment: scheduled tasks no longer report success when the model only prints the tool call instead of executing it; intentional NO_REPLY is honored even when reasoning closes the turn first, stray silent placeholders and fabricated final replies are suppressed, and command approvals survive updates; goals continue after background-command completion; native cron completion no longer waits on session cleanup; interrupted runs notify the parent and Doctor can recover interrupted heartbeat runs; updater health checks work behind Tailscale Serve/Funnel and the updater hands off the state store before activation. The add-on also persists the image-activation capture marker across container restarts (pinned to the OpenClaw version), so a same-version restart no longer re-runs the full pre-repair integrity capture; a version bump forces a fresh capture. unicode-guard re-verified against the 2026.11.12 dist (0 remnants).
+
 ## [0.7.13.52] - 2026-11-28
 
 Security release: crawl4ai 0.9.6 (11 advisories, among them Brotli CVE-2026-111497 high) with browser-stack floors playwright>=1.64.1, patchright>=1.64.2 and brotli>=1.2.1; the Chromium revisions are re-synced during the build. The upstream verbose-kwarg bug remains unfixed in 0.9.6 but does not affect this deployment — no image patch needed. The bundled bun and uv binaries are now pinned to exact release tags (bun-v1.4.5, uv 0.13.10) instead of the unpinned "latest" download URLs, so every image build ships reviewed, reproducible binaries.

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
+## [0.7.13.53] - 2026-11-29
+
+OpenClaw bump 2026.11.11 → 2026.11.12 plus the image-activation capture-marker fix from `main`.
+
+### Changed
+
+- OpenClaw pinned to 2026.11.12 (`openclaw@2026.11.12`, `@openclaw/acpx` 2026.11.12). Upstream highlights: scheduled tasks no longer report success when the model prints the tool call without executing it; intentional NO_REPLY is honored even when reasoning closes the turn first, and stray silent placeholders / fabricated final replies are suppressed; command approvals are preserved across updates; goals continue after background-command completion; native cron completion no longer waits on its own session cleanup; interrupted runs notify the parent run; Doctor recovers interrupted heartbeat runs (relevant on multi-agent installs); update health checks work behind Tailscale Serve/Funnel; the updater hands the state store off before Gateway activation. The unicode-guard build patch was re-verified against the 2026.11.12 dist (universality sweep: 0 remnants); the ciao mDNS anchor is untouched (`@homebridge/ciao` stays at 1.3.12).
+
+### Fixed
+
+- The image-activation capture marker (OPENCLAW_IMAGE_ACTIVATION_CAPTURE_MARKER) is now persisted at `${OPENCLAW_CONFIG_DIR}/image-activation-<uid>-<key>-<openclaw-version>` instead of a container-ephemeral /tmp path. Upstream skips the full pre-repair integrity capture when the marker names a sealed capture; previously every container recreate re-ran the ~20-minute capture on large states. The marker is pinned to the OpenClaw version, so a version bump forces a fresh capture; if the version cannot be determined the marker stays in /tmp (fail-safe: capture every boot).
+
 ## [0.7.13.52] - 2026-11-28
 
 Security release: crawl4ai 0.9.6 with dependency floors for the browser stack.
