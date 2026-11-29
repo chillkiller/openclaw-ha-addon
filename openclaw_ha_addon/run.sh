@@ -3104,7 +3104,7 @@ recover_stale_gateway_lock() {
 }
 
 run_image_activation() {
-  local marker key root_dir
+  local marker key root_dir marker_version
   # In remote mode there is no local gateway and therefore no local state to
   # repair; the remote host owns that.
   if [ "${GATEWAY_MODE:-local}" = "remote" ]; then
@@ -3114,8 +3114,24 @@ run_image_activation() {
   fi
   root_dir="$(dirname "$(dirname "$(readlink -f "$(command -v openclaw 2>/dev/null || echo /usr/lib/node_modules/openclaw/bin/openclaw)")")")"
   key="$(printf '%s|%s' "${root_dir}" "${GATEWAY_INTERNAL_PORT}" | sha256sum | cut -c1-32)"
-  marker="/tmp/openclaw-image-activation-$(id -u)-${key}"
-  echo "INFO: image activation: repairing the retained state before the first gateway start"
+  # The upstream marker names the sealed pre-repair capture so a later run can
+  # reuse it instead of re-taking the full integrity capture (~minutes on a
+  # large state). /tmp does not survive a container recreate, so every restart
+  # re-captured everything. Keep the marker persistent, but pin it to the
+  # running OpenClaw version: same version -> capture is reused, a version bump
+  # forces a fresh capture exactly when the repair is most likely to matter.
+  # If the version cannot be determined (or the state dir is not writable),
+  # fall back to the ephemeral /tmp marker: fail-safe = capture every boot,
+  # never skip a capture we cannot attribute to this version.
+  marker_version="$(printf '%s' "${OPENCLAW_VERSION:-unknown}" | tr -c 'A-Za-z0-9._-' '_')"
+  # Empty stays unknown: never persist an empty, version-less marker.
+  [ -z "$marker_version" ] && marker_version="unknown"
+  if [ "$marker_version" != "unknown" ] && [ -n "${OPENCLAW_CONFIG_DIR:-}" ] && [ -d "${OPENCLAW_CONFIG_DIR}" ] && [ -w "${OPENCLAW_CONFIG_DIR}" ]; then
+    marker="${OPENCLAW_CONFIG_DIR}/image-activation-$(id -u)-${key}-${marker_version}"
+  else
+    marker="/tmp/openclaw-image-activation-$(id -u)-${key}"
+  fi
+  echo "INFO: image activation: repairing the retained state before the first gateway start (marker: ${marker})"
   # The repair can only enter maintenance when no owner lease of an earlier
   # crashed run is left over.
   recover_stale_gateway_lock || true
