@@ -78,8 +78,8 @@ if jq -e 'has("harness") or has("ha_integration")' "$OPTIONS_FILE" >/dev/null 2>
       gateway_startup_trace: .logging_diag.gateway_startup_trace,
       nginx_log_level: .logging_diag.nginx_log_level,
       force_ipv4_dns: .logging_diag.force_ipv4_dns,
-      mdns_mode: .logging_diag.mdns_mode,
-      mdns_host_name: .logging_diag.mdns_host_name,
+      mdns_mode: (.gateway_ext.mdns_mode // .logging_diag.mdns_mode // "minimal"),
+      mdns_host_name: (.gateway_ext.mdns_host_name // .logging_diag.mdns_host_name // "openclaw"),
       abort_on_upgrade_backup_failure: .safety_nets.abort_on_upgrade_backup_failure,
       upgrade_backup_keep: .safety_nets.upgrade_backup_keep,
       gateway_doctor_repair_max: .safety_nets.gateway_doctor_repair_max,
@@ -156,6 +156,9 @@ GW_ENV_VARS_RAW=$(jq -r '.gateway_env_vars // empty' "$OPTIONS_FILE")
 GW_ENV_VARS_JSON=$(jq -c '.gateway_env_vars // []' "$OPTIONS_FILE")
 
 # mDNS configuration (OpenClaw native bonjour plugin)
+# Config lives in the `gateway_ext` section (`mdns_mode` / `mdns_host_name`);
+# the legacy keys under `logging_diag` are still honoured as a fallback
+# (flattened with `//` above).
 MDNS_MODE=$(jq -r '.mdns_mode // "minimal"' "$OPTIONS_FILE")
 MDNS_HOST_NAME=$(jq -r '.mdns_host_name // "openclaw"' "$OPTIONS_FILE")
 
@@ -1309,6 +1312,24 @@ STORED_IP=$(cat "$CERT_DIR/.cert_ip" 2>/dev/null || echo "")
 STORED_EXTRA_SANS=$(cat "$CERT_DIR/.cert_extra_sans" 2>/dev/null || echo "")
 EXTRA_SANS=""
 EXTRA_SAN_SOURCES="${GATEWAY_ADDITIONAL_ALLOWED_ORIGINS},${GW_PUBLIC_URL}"
+# mDNS hostname is part of the certificate whenever mDNS is active, so that
+# https://<mdns-host>.local:<port> validates out of the box (IPv4 and IPv6 —
+# a single DNS SAN covers both address families; dynamic IPv6 addresses are
+# additionally pinned as IP SANs below when they are stable/non-temporary).
+MDNS_SANS=""
+if [ "$MDNS_MODE" != "off" ] && [ -n "${MDNS_HOSTNAME_CLEAN:-}" ]; then
+  # DNS SAN covers both address families for <host>.local. Additionally pin
+  # the host's non-temporary global IPv6 addresses as IP SANs. Temporary/
+  # privacy addresses are deliberately excluded: they rotate and would force
+  # certificate regeneration on every boot.
+  MDNS_SANS="DNS:${MDNS_HOSTNAME_CLEAN}.local"
+  if command -v ip >/dev/null 2>&1; then
+    while read -r ip6; do
+      [ -n "$ip6" ] && MDNS_SANS="${MDNS_SANS},IP:${ip6}"
+    done < <(ip -6 addr show scope global 2>/dev/null | awk '/inet6/ && !/temporary/ {print $2}' | cut -d/ -f1 | grep -v '^fe80')
+  fi
+fi
+
 if [ "$EXTRA_SAN_SOURCES" != "," ]; then
   EXTRA_SANS="$(python3 - "$EXTRA_SAN_SOURCES" "${LAN_IP:-}" <<'SANPY'
 import sys, re
@@ -1339,6 +1360,11 @@ for entry in entries:
 print(",".join(sans), end="")
 SANPY
 )"
+fi
+
+# Merge in the mDNS-derived SANs (hostname + stable global IPv6).
+if [ -n "$MDNS_SANS" ]; then
+  EXTRA_SANS="${EXTRA_SANS:+$EXTRA_SANS,}${MDNS_SANS}"
 fi
 
 # --- OAuth client identity for the official Home Assistant MCP server ---
@@ -1638,6 +1664,11 @@ if [ -f "$HELPER_PATH" ] && [ -f "$OPENCLAW_CONFIG_PATH" ]; then
     ALLOWED_ORIGINS="https://${LAN_IP}:${GATEWAY_PORT}"
     ALLOWED_ORIGINS="${ALLOWED_ORIGINS},https://homeassistant.local:${GATEWAY_PORT}"
     ALLOWED_ORIGINS="${ALLOWED_ORIGINS},https://homeassistant:${GATEWAY_PORT}"
+    # mDNS hostname (when enabled) is always a first-class origin, so the
+    # Control UI works via https://<host>.local:<port> out of the box.
+    if [ "$MDNS_MODE" != "off" ] && [ -n "${MDNS_HOSTNAME_CLEAN:-}" ]; then
+      ALLOWED_ORIGINS="${ALLOWED_ORIGINS},https://${MDNS_HOSTNAME_CLEAN}.local:${GATEWAY_PORT}"
+    fi
   fi
 
   if [ -n "$GW_PUBLIC_URL" ]; then

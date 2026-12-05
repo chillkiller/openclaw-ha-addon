@@ -124,10 +124,14 @@ def main():
         ssl_ciphers         HIGH:!aNULL:!MD5;
 
         # Proxy all traffic to the loopback gateway with WebSocket support.
-        # NOTE: Do NOT set X-Forwarded-* / X-Real-IP here. OpenClaw 2026.8.2
-        # treats their presence on loopback as proxy-shaped traffic and rejects
-        # the request with proxy_attribution_required. We use token auth, so the
-        # request is kept as plain local-direct traffic.
+        # NOTE: deliberately NO X-Forwarded-* headers here. Direct LAN clients
+        # send none, so the loopback connection stays "local-direct" and passes
+        # token auth without proxy attribution. (If a client DOES send
+        # forwarding headers anyway, the gateway treats the connection as
+        # proxy-shaped and, without a trusted-proxy hop to resolve, answers
+        # 403 proxy_attribution_required — direct LAN clients normally send
+        # none.) The ingress server block is the place where X-Forwarded-* are
+        # deliberately forwarded; see nginx.conf.tpl.
         #
         # Keep the plain HTTP proxy headers before the WebSocket upgrade
         # headers. When the client does not request an Upgrade, the map block

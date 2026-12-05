@@ -110,7 +110,7 @@ configuration:
           mit runtime.type=acp existieren; die Liste wird nur ergänzt, nie überschrieben.
   gateway_ext:
     name: Gateway extern
-    description: URLs, Trusted Proxies und zulaessige Origins fuer den Gateway-Zugriff
+    description: URLs, Trusted Proxies, zulaessige Origins und mDNS-Werbung fuer den Gateway-Zugriff
     fields:
       gateway_public_url:
         name: Öffentliche Gateway-URL
@@ -128,9 +128,19 @@ configuration:
         name: Zusätzliche erlaubte Origins
         description: Kommagetrennte zusätzliche Control-UI-Origins, die bei lan_https in gateway.controlUi.allowedOrigins
           zusammengeführt werden (Beispiel - https://ha.example.com:8443,capacitor://localhost)
+      mdns_mode:
+        name: mDNS-Modus
+        description: "'off' deaktiviert mDNS, 'minimal' bewirbt den Gateway-Dienst (Standard), 'full' bewirbt mit allen Metadaten. Wenn aktiv, wird der Hostname immer ins TLS-Zertifikat (als DNS-SAN, gültig für IPv4 und IPv6, plus stabile globale IPv6-Adressen) und in die Control-UI-Allowed-Origins (https://<host>.local:<port>) aufgenommen. Das Add-on erzwingt den nativen OpenClaw-Advertiser (Host-Netzwerk); in einem reinen Docker-Container ist er still deaktiviert."
+        options:
+          false: Aus (kein mDNS)
+          minimal: Minimal (Gateway-Dienst bewerben, Standard)
+          full: Vollständig (alle Metadaten bewerben)
+      mdns_host_name:
+        name: mDNS-Hostname
+        description: Hostname für mDNS-Advertisements und für Zertifikat/Origins (ohne .local; Standard - openclaw). Beispiel - openclaw, erreichbar unter https://openclaw.local:18789
   logging_diag:
     name: Logging & Diagnose
-    description: Konsolen-Logausgabe, Loglevel, Startup-Trace, nginx, DNS und mDNS
+    description: Konsolen-Spiegelung, Log-Level, Boot-Trace, nginx und DNS
     fields:
       gateway_log_to_console:
         name: Gateway-Log in HA-Log anzeigen
@@ -161,7 +171,7 @@ configuration:
         description: IPv4 für DNS-Auflösung bevorzugen (die meisten HAOS-Systeme haben keinen IPv6-Egress).
       mdns_mode:
         name: mDNS-Modus
-        description: mDNS/Bonjour-Konfiguration für LAN-Erkennung via OpenClaws eingebautem bonjour-Plugin. 'off' deaktiviert
+        description: Veraltet — verschoben nach „Gateway (extern)“ (Einstellungen dort haben Vorrang). mDNS/Bonjour-Konfiguration für LAN-Erkennung via OpenClaws eingebautem bonjour-Plugin. 'off' deaktiviert
           mDNS, 'minimal' bewirbt den Gateway-Dienst (Standard), 'full' bewirbt mit allen Metadaten. Das Add-on erzwingt den nativen OpenClaw-Advertiser (das Add-on laeuft im Host-Netz; in einem reinen Docker-Container waere er still deaktiviert) — die LAN-Weboberflaeche bleibt unter https://openclaw.local:18789 erreichbar.
         options:
           false: Aus (kein mDNS)
@@ -169,7 +179,7 @@ configuration:
           full: Vollständig (alle Metadaten bewerben)
       mdns_host_name:
         name: mDNS-Hostname
-        description: Hostname für mDNS-Advertisements (ohne .local; Standard - openclaw). Wird in OPENCLAW_MDNS_HOSTNAME gesetzt
+        description: Veraltet — verschoben nach „Gateway (extern)“ (Einstellungen dort haben Vorrang). Hostname für mDNS-Advertisements (ohne .local; Standard - openclaw). Wird in OPENCLAW_MDNS_HOSTNAME gesetzt
           und als Container-Hostname verwendet, damit das TLS-Zertifikat den Namen enthält.
   safety_nets:
     name: Vorsorge & Selbstheilung

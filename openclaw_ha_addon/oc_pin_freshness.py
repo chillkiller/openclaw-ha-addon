@@ -14,8 +14,17 @@ Multi-ecosystem release-time freshness gate:
 - GitHub releases: every ``releases/download/<tag>/`` URL in the Dockerfile
   (bun, uv, ttyd) is checked against the repository's latest release tag;
   an unpinned ``releases/latest/download`` URL fails the gate.
+- ACP adapters: the adapter packages the ACPX plugin spawns (Codex/Claude ACP
+  adapters) are pinned transitively by the installed ``@openclaw/acpx`` version;
+  the gate reads those exact pins from the npm metadata and reports their drift
+  as WARN (FAIL only with ``--strict``) because adapters cannot be bumped
+  independently of the ACPX release.
 - Homebrew is report-only: the image installs from the installer's HEAD, so
   the current Homebrew release is printed for information and never gates.
+- ``--analysis`` additionally prints, for every drifted npm/GitHub pin, the
+  upstream GitHub release notes between pinned and latest (release tags
+  resolved through the registry ``repository`` field; packages without a
+  repository get a one-line notice instead of failing).
 
 Runtime-family (OpenClaw, ACPX) drift fails; every other drift warns unless
 ``--strict`` is set. A failed lookup of a gating ecosystem makes freshness
@@ -56,6 +65,7 @@ RUNTIME_FAMILY = "runtime"
 HARNESS_FAMILY = "harness"
 IMAGE_FAMILY = "image"
 REPORT_FAMILY = "report"
+ACP_ADAPTER_FAMILY = "acp-adapter"
 
 NPM_ECOSYSTEM = "npm"
 PYPI_ECOSYSTEM = "pypi"
@@ -448,18 +458,35 @@ def check_curated_floor_coverage(pins: Sequence[PackagePin]) -> None:
 def load_pins(
     helper_path: Path = HELPER_PATH,
     dockerfile_path: Path = DOCKERFILE_PATH,
+    adapter_lookup=None,
+    adapter_lookup_timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> list[PackagePin]:
     pypi_pins = extract_pypi_pins(dockerfile_path)
     check_curated_floor_coverage(pypi_pins)
-    return [
+    helper_pins = extract_helper_pins(helper_path)
+    pins = [
         extract_runtime_pin(dockerfile_path),
-        *extract_helper_pins(helper_path),
+        *helper_pins,
         *extract_image_pins(dockerfile_path),
         *pypi_pins,
         extract_go_pin(dockerfile_path),
         *extract_github_release_pins(dockerfile_path),
         PackagePin(HOMEBREW_REPO, "HEAD", REPORT_FAMILY, ecosystem=GITHUB_ECOSYSTEM),
     ]
+    if adapter_lookup is None:
+        adapter_lookup = fetch_acpx_adapter_pins
+    acpx = next((pin for pin in helper_pins if pin.package == "@openclaw/acpx"), None)
+    if acpx is not None:
+        try:
+            adapter_pins = adapter_lookup(acpx.pin, adapter_lookup_timeout)
+        except RegistryError as error:
+            print(f"WARN: ACP adapter pins not checked: {error}", file=sys.stderr)
+        else:
+            pins.extend(
+                PackagePin(package, version, ACP_ADAPTER_FAMILY)
+                for package, version in adapter_pins.items()
+            )
+    return pins
 
 
 def _registry_json(url: str, context: str, timeout: float):
@@ -481,6 +508,67 @@ def _registry_json(url: str, context: str, timeout: float):
         json.JSONDecodeError,
     ) as error:
         raise RegistryError(f"{context}: registry lookup failed: {error}") from error
+
+
+
+ACPX_ADAPTER_PACKAGES = (
+    "@agentclientprotocol/codex-acp",
+    "@agentclientprotocol/claude-agent-acp",
+)
+
+def fetch_acpx_adapter_pins(acpx_version: str, timeout: float = DEFAULT_TIMEOUT_SECONDS):
+    """Read the exact ACP adapter pins of the pinned ACPX from its npm metadata.
+
+    Returns {package: exact_version}. Any lookup problem raises RegistryError;
+    callers that want a soft-fail should catch it.
+    """
+    url = f"{REGISTRY_ROOT}/{urllib.parse.quote('@openclaw/acpx', safe='')}/{acpx_version}"
+    payload = _registry_json(url, "@openclaw/acpx (adapter pins)", timeout)
+    deps = payload.get("dependencies") or {}
+    missing = [pkg for pkg in ACPX_ADAPTER_PACKAGES if pkg not in deps]
+    if missing:
+        raise RegistryError(f"@openclaw/acpx@{acpx_version} does not pin {', '.join(missing)}")
+    return {pkg: deps[pkg] for pkg in ACPX_ADAPTER_PACKAGES}
+
+
+def _repository_from_registry(package: str, timeout: float = DEFAULT_TIMEOUT_SECONDS):
+    """Return an 'owner/repo' slug from the npm registry repository field, or None."""
+    url = f"{REGISTRY_ROOT}/{urllib.parse.quote(package, safe='')}"
+    payload = _registry_json(url, f"{package} (repository)", timeout)
+    repo = payload.get("repository")
+    if isinstance(repo, dict):
+        repo = repo.get("url") or ""
+    repo = str(repo or "")
+    match = re.search(r"github\.com[:/]+([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)", repo)
+    if not match:
+        return None
+    owner = match.group(1)
+    name = re.sub(r"\.git$", "", match.group(2))
+    return f"{owner}/{name}"
+
+
+def _tag_version(tag: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", tag))
+
+
+def fetch_releases_between(repo: str, pinned: str, latest: str, timeout: float = DEFAULT_TIMEOUT_SECONDS):
+    """Return GitHub releases with tags strictly between pinned and latest (inclusive)."""
+    url = f"{GITHUB_API_ROOT}/{repo}/releases?per_page=30"
+    payload = _registry_json(url, f"{repo} (releases)", timeout)
+    if not isinstance(payload, list):
+        return []
+    pin_key, latest_key = _tag_version(pinned), _tag_version(latest)
+    picked = []
+    for release in payload:
+        if not isinstance(release, dict):
+            continue
+        tag = str(release.get("tag_name") or "")
+        key = _tag_version(tag)
+        if not key or not pin_key or not latest_key:
+            continue
+        if pin_key < key <= latest_key:
+            picked.append((key, release))
+    return [rel for _, rel in sorted(picked, key=lambda item: item[0])]
 
 
 def fetch_latest(package: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -> str:
@@ -568,6 +656,83 @@ def _verdict(
     return "WARN", None
 
 
+
+
+def print_release_analysis(
+    pins,
+    registry_lookup,
+    *,
+    go_lookup=None,
+    pypi_lookup=None,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    stdout: TextIO | None = None,
+) -> None:
+    """Print upstream release notes between pinned and latest for drifted pins.
+
+    Never raises: any failure is reported inline, because the freshness gate
+    result must not depend on GitHub availability.
+    """
+    out = sys.stdout if stdout is None else stdout
+    drifted = []
+    for pin in pins:
+        if pin.family == REPORT_FAMILY:
+            continue
+        try:
+            if pin.ecosystem == PYPI_ECOSYSTEM:
+                fetch = pypi_lookup or fetch_pypi_latest
+                latest = fetch(pin.package, timeout)
+                if latest != pin.pin and pin.operator != ">=":
+                    drifted.append((pin, latest))
+                continue
+            if pin.ecosystem == GO_ECOSYSTEM:
+                fetch = go_lookup or fetch_go_latest
+                latest = fetch(pin.package, timeout)
+                if latest != pin.pin:
+                    drifted.append((pin, latest))
+                continue
+            if pin.ecosystem == GITHUB_ECOSYSTEM:
+                continue  # release pins already are release-note anchors; skip re-fetching
+            latest = registry_lookup(pin.package, timeout)
+            if latest != pin.pin:
+                drifted.append((pin, latest))
+        except Exception as error:  # noqa: BLE001 - never break the gate on notes
+            print(f"RELEASE-ANALYSE: {pin.package}: Skipping ({error})", file=out)
+    if not drifted:
+        print("RELEASE ANALYSIS: no drift; no release notes fetched.", file=out)
+        return
+    print("RELEASE ANALYSIS (upstream deltas):", file=out)
+    for pin, latest in drifted:
+        repo = None
+        try:
+            repo = _repository_from_registry(pin.package, timeout)
+        except Exception as error:  # noqa: BLE001
+            print(f"  {pin.package}: repository not resolvable ({error})", file=out)
+            continue
+        if not repo:
+            print(f"  {pin.package}: no GitHub repository in the registry metadata", file=out)
+            continue
+        try:
+            releases = fetch_releases_between(repo, pin.pin, latest, timeout)
+        except Exception as error:  # noqa: BLE001
+            print(f"  {pin.package} ({repo}): releases not retrievable ({error})", file=out)
+            continue
+        print(f"  {pin.package}: {pin.pin} -> {latest} ({repo}):", file=out)
+        if not releases:
+            print("      no intermediate release tags found", file=out)
+            continue
+        for release in releases[-5:]:
+            tag = release.get("tag_name", "?")
+            name = (release.get("name") or "").strip()
+            published = str(release.get("published_at") or "")[:10]
+            body = (release.get("body") or "").strip()
+            print(f"    - {tag} {name} ({published})", file=out)
+            for line in body.splitlines()[:14]:
+                line = line.rstrip()
+                if line:
+                    print(f"        {line[:160]}", file=out)
+        if len(releases) > 5:
+            print(f"      ... plus {len(releases) - 5} more releases", file=out)
+
 def check_pins(
     pins: Sequence[PackagePin],
     *,
@@ -647,6 +812,11 @@ def main(
         default=DEFAULT_TIMEOUT_SECONDS,
         help=f"timeout in seconds for each registry request (default: {DEFAULT_TIMEOUT_SECONDS:g})",
     )
+    parser.add_argument(
+        "--analysis",
+        action="store_true",
+        help="print an upstream release-notes digest for drifted pins (npm + GitHub release tags)",
+    )
     args = parser.parse_args(argv)
     if args.timeout <= 0:
         parser.error("--timeout must be greater than zero")
@@ -655,7 +825,7 @@ def main(
     except (OSError, SyntaxError, PinParseError) as error:
         print(f"ERROR: could not load release pins: {error}", file=stderr or sys.stderr)
         return EXIT_PIN_ERROR
-    return check_pins(
+    exit_code = check_pins(
         pins,
         strict=args.strict,
         registry_lookup=registry_lookup,
@@ -666,6 +836,16 @@ def main(
         stdout=stdout,
         stderr=stderr,
     )
+    if args.analysis:
+        print_release_analysis(
+            pins,
+            registry_lookup,
+            go_lookup=go_lookup,
+            pypi_lookup=pypi_lookup,
+            timeout=args.timeout,
+            stdout=stdout,
+        )
+    return exit_code
 
 
 if __name__ == "__main__":

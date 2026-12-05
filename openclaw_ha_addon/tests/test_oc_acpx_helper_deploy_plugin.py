@@ -1487,14 +1487,14 @@ class PersistentHarnessInstallTest(unittest.TestCase):
 
     def _expected_dependencies(self):
         return {
-            "@openclaw/acpx": "2026.11.12",
+            "@openclaw/acpx": "2026.12.3",
             "opencode-ai": "1.19.6",
             "@mariozechner/pi-coding-agent": "0.73.1",
-            "@github/copilot": "1.0.116",
-            "@kilocode/cli": "7.8.32",
-            "@qwen-code/qwen-code": "0.28.7",
-            "@google/gemini-cli": "0.71.1",
-            "@factory/cli": "1.21.1",
+            "@github/copilot": "1.0.121",
+            "@kilocode/cli": "7.8.40",
+            "@qwen-code/qwen-code": "0.29.4",
+            "@google/gemini-cli": "0.72.0",
+            "@factory/cli": "1.28.0",
             "@iflow-ai/iflow-cli": "0.5.19",
         }
 

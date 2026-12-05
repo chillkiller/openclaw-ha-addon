@@ -106,7 +106,7 @@ configuration:
           no roster do OpenClaw com runtime.type=acp; a lista é apenas unida, nunca sobrescrita.
   gateway_ext:
     name: Gateway (external)
-    description: URLs, trusted proxies and allowed origins for gateway access
+    description: URLs, proxies confiáveis, origens permitidas e anúncio mDNS para acesso ao gateway
     fields:
       gateway_public_url:
         name: URL Pública do Gateway
@@ -123,9 +123,19 @@ configuration:
         name: Origens permitidas adicionais
         description: Origens extras da Control UI separadas por vírgula, mescladas em gateway.controlUi.allowedOrigins no
           modo lan_https (exemplo - https://ha.example.com:8443,capacitor://localhost)
+      mdns_mode:
+        name: Modo mDNS
+        description: "'off' desativa mDNS, 'minimal' anuncia o serviço gateway (padrão), 'full' anuncia com todos os metadados. Quando ativo, o nome de host é sempre incluído no certificado TLS (como SAN de DNS, válido para IPv4 e IPv6, além de endereços IPv6 globais estáveis) e nas origens permitidas do painel (https://<host>.local:<port>). O addon força o anunciador nativo do OpenClaw (rede do host); num container Docker puro fica desativado silenciosamente."
+        options:
+          false: Desativado (sem mDNS)
+          minimal: Mínimo (anunciar serviço gateway, padrão)
+          full: Completo (anunciar com todos os metadados)
+      mdns_host_name:
+        name: Nome do host mDNS
+        description: Nome de host para anúncio mDNS e para vincular ao certificado e origens (sem .local; padrão - openclaw). Exemplo - openclaw, acessível como https://openclaw.local:18789
   logging_diag:
     name: Logging & diagnostics
-    description: Console mirroring, log levels, startup trace, nginx, DNS and mDNS
+    description: Espelhamento de console, níveis de log, rastreio de inicialização, nginx e DNS
     fields:
       gateway_log_to_console:
         name: Mostrar log do Gateway no log do HA
@@ -161,7 +171,7 @@ configuration:
           Telegram. Recomendado LIGADO (padrão).
       mdns_mode:
         name: Modo mDNS
-        description: Configuração mDNS/Bonjour para descoberta na LAN. 'off' desativa mDNS, 'minimal' anuncia o serviço gateway
+        description: Obsoleto — movido para a seção Gateway (externo) (as configurações lá têm prioridade). Configuração mDNS/Bonjour para descoberta na LAN. 'off' desativa mDNS, 'minimal' anuncia o serviço gateway
           (padrão), 'full' anuncia com todos os metadados. O addon força o ativador nativo do OpenClaw (aqui em rede do host; num container Docker puro fica desativado silenciosamente) — a interface web na LAN continua em https://openclaw.local:18789.
         options:
           false: Desativado (sem mDNS)
@@ -169,7 +179,7 @@ configuration:
           full: Completo (anunciar com todos os metadados)
       mdns_host_name:
         name: Nome do host mDNS
-        description: Nome de host opcional para anúncio mDNS (ex., homeassistant.local). O padrão é "openclaw". Se vazio,
+        description: Obsoleto — movido para a seção Gateway (externo) (as configurações lá têm prioridade). Nome de host opcional para anúncio mDNS (ex., homeassistant.local). O padrão é "openclaw". Se vazio,
           detectado automaticamente a partir do nome do host do contêiner.
   safety_nets:
     name: Safety nets

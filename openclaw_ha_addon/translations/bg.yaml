@@ -105,7 +105,7 @@ configuration:
           съществуват в OpenClaw roster с runtime.type=acp; списъкът се допълва, никога не се презаписва.
   gateway_ext:
     name: Gateway (external)
-    description: URLs, trusted proxies and allowed origins for gateway access
+    description: URL адреси, доверени проксита, разрешени източници и mDNS реклама за достъп до gateway
     fields:
       gateway_public_url:
         name: Публичен URL на Gateway
@@ -122,9 +122,19 @@ configuration:
         name: Допълнителни разрешени origins
         description: Допълнителни origins за Control UI, разделени със запетая; сливат се в gateway.controlUi.allowedOrigins
           при lan_https (пример - https://ha.example.com:8443,capacitor://localhost)
+      mdns_mode:
+        name: mDNS режим
+        description: "'off' изключва mDNS, 'minimal' рекламира gateway услугата (по подразбиране), 'full' рекламира с всички метаданни. Когато е активно, името на хоста винаги се включва в TLS сертификата (като DNS SAN, валиден за IPv4 и IPv6, плюс стабилни глобални IPv6 адреси) и в разрешените източници на панела (https://<host>.local:<port>). Добавонът принудително активира собствения рекламодател на OpenClaw (мрежа на хоста); в чист Docker контейнер той е тихо деактивиран."
+        options:
+          false: Изключено (без mDNS)
+          minimal: Минимално (рекламиране на gateway услуга, по подразбиране)
+          full: Пълно (рекламиране с всички метаданни)
+      mdns_host_name:
+        name: mDNS име на хоста
+        description: Име на хоста за mDNS реклама и за обвързване със сертификата и източниците (без .local; по подразбиране - openclaw). Пример - openclaw, достъпен като https://openclaw.local:18789
   logging_diag:
     name: Logging & diagnostics
-    description: Console mirroring, log levels, startup trace, nginx, DNS and mDNS
+    description: Огледално извеждане на конзолата, нива на лог, проследяване на старта, nginx и DNS
     fields:
       gateway_log_to_console:
         name: Показвай Gateway лог в HA лог
@@ -160,7 +170,7 @@ configuration:
           и Telegram грешки. Препоръчително ВКЛЮЧЕНО (по подразбиране).
       mdns_mode:
         name: mDNS режим
-        description: mDNS/Bonjour конфигурация за LAN откриване. 'off' деактивира mDNS, 'minimal' рекламира gateway услугата
+        description: Остаряло — преместено в раздел Gateway (external) (настройките там имат приоритет). mDNS/Bonjour конфигурация за LAN откриване. 'off' деактивира mDNS, 'minimal' рекламира gateway услугата
           (по подразбиране), 'full' рекламира с всички метаданни. Добавонът принудително активира собствения рекламодател на OpenClaw (тук има мрежата на хоста; в чист Docker контейнер той е тихо деактивиран) — уеб интерфейсът в LAN остава на https://openclaw.local:18789.
         options:
           false: Изключено (без mDNS)
@@ -168,7 +178,7 @@ configuration:
           full: Пълно (рекламиране с всички метаданни)
       mdns_host_name:
         name: mDNS име на хост
-        description: Опционално име на хост за mDNS реклама (напр. homeassistant.local). По подразбиране е "openclaw". Ако
+        description: Остаряло — преместено в раздел Gateway (external) (настройките там имат приоритет). Опционално име на хост за mDNS реклама (напр. homeassistant.local). По подразбиране е "openclaw". Ако
           е празно, автоматично се открива от контейнера.
   safety_nets:
     name: Safety nets

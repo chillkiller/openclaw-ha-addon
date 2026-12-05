@@ -106,7 +106,7 @@ configuration:
           roster with runtime.type=acp; the list is only unioned, never overwritten.
   gateway_ext:
     name: Gateway (external)
-    description: URLs, trusted proxies and allowed origins for gateway access
+    description: URLs, trusted proxies, allowed origins and mDNS advertisement for gateway access
     fields:
       gateway_public_url:
         name: Public Gateway URL
@@ -122,9 +122,19 @@ configuration:
         name: Additional Allowed Origins
         description: Comma-separated extra Control UI origins to merge into gateway.controlUi.allowedOrigins in lan_https
           mode (example - https://ha.example.com:8443,capacitor://localhost)
+      mdns_mode:
+        name: mDNS Mode
+        description: "'off' disables mDNS, 'minimal' advertises the gateway service (default), 'full' advertises with all metadata. When enabled, the hostname below is always included in the TLS certificate (as DNS SAN, valid for IPv4 and IPv6, plus stable global IPv6 addresses) and in the Control UI allowed origins (https://<host>.local:<port>). The addon force-enables the native OpenClaw advertiser (host-networked); in a plain Docker container it is silently disabled."
+        options:
+          false: Off (no mDNS)
+          minimal: Minimal (advertise gateway service, default)
+          full: Full (advertise with all metadata)
+      mdns_host_name:
+        name: mDNS Host Name
+        description: Hostname to advertise and to bind certificate and origins to (without .local; default - openclaw). Example - openclaw, reachable as https://openclaw.local:18789
   logging_diag:
     name: Logging & diagnostics
-    description: Console mirroring, log levels, startup trace, nginx, DNS and mDNS
+    description: Console mirroring, log levels, startup trace, nginx and DNS
     fields:
       gateway_log_to_console:
         name: Show Gateway Log in HA Log
@@ -155,7 +165,7 @@ configuration:
         description: Prefer IPv4 for DNS resolution (most HAOS systems lack IPv6 egress).
       mdns_mode:
         name: mDNS Mode
-        description: mDNS/Bonjour configuration for LAN discovery via OpenClaw's bundled bonjour plugin. 'off' disables mDNS,
+        description: Deprecated — moved to the Gateway (external) section (settings there take precedence). mDNS/Bonjour configuration for LAN discovery via OpenClaw's bundled bonjour plugin. 'off' disables mDNS,
           'minimal' advertises the gateway service (default), 'full' advertises with all metadata. The addon force-enables the native OpenClaw advertiser (host-networked here; in a plain Docker container it is silently disabled) — the LAN WebUI stays reachable at https://openclaw.local:18789.
         options:
           false: Off (no mDNS)
@@ -163,7 +173,7 @@ configuration:
           full: Full (advertise with all metadata)
       mdns_host_name:
         name: mDNS Host Name
-        description: Hostname for mDNS advertisement (without .local; default - openclaw). Sets OPENCLAW_MDNS_HOSTNAME and
+        description: Deprecated — moved to the Gateway (external) section (settings there take precedence). Hostname for mDNS advertisement (without .local; default - openclaw). Sets OPENCLAW_MDNS_HOSTNAME and
           the container hostname so the TLS certificate includes the name.
   safety_nets:
     name: Safety nets

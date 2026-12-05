@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
+## [0.7.13.54] - 2026-12-05
+
+OpenClaw 2026.11.12 → 2026.12.3 (+ @openclaw/acpx in lockstep). Fixes the HA Ingress 403 regression (`proxy_attribution_required`) and finishes the mDNS hardening.
+
+### Fixed
+
+- Ingress: the bundled nginx no longer blanks `X-Forwarded-For`; it forwards the chain built by HA Core + Supervisor (extended with the supervisor peer) plus `X-Forwarded-Host`/`X-Forwarded-Proto` when present. HA Core ≥ 2026.11 sends `X-Forwarded-Prefix` on every ingress request (home-assistant/core#193747), which alone made the request count as forwarded traffic; combined with a stripped XFF the gateway could not attribute a client and rejected every gateway-authenticated route with `proxy_attribution_required` (403). With a resolvable chain the request attributes correctly again (verified live: `X-Forwarded-Prefix` alone → 403, chain present → 200).
+- The app now guarantees `127.0.0.1`, `::1` and `172.30.32.0/23` are present in `gateway.trustedProxies` at every start (operator entries are preserved). Fresh installs would otherwise hit the same 403 because the helper never wrote `trustedProxies` outside `reverse_proxy` mode.
+- mDNS settings moved from the `Logging & diagnostics` section to the `gateway_ext` ("Gateway (external)") section (`mdns_mode`, `mdns_host_name`); the legacy keys under `logging_diag` still work and take second precedence.
+- When mDNS is enabled, `<host>.local` is now always added to the TLS certificate (DNS SAN, valid for IPv4 and IPv6 resolution; plus the host's non-temporary global IPv6 addresses as IP SANs) and to the Control UI `allowedOrigins` (`https://<host>.local:<port>`), so the advertised name works out of the box. Previously the name was advertised over mDNS but neither certified nor origin-allowed, so the Web UI was unreachable via it.
+- Regression coverage: `tests/test_ingress_forwarding.py` (template contract + `trustedProxies` union/idempotency); full suite 249 passed, 86 subtests.
+
+### Changed
+
+- OpenClaw pinned to 2026.12.3 (`openclaw@2026.12.3`, verified against the registry dist); `@openclaw/acpx` pinned to 2026.12.3. ACPX 2026.12.3 still depends on `@agentclientprotocol/codex-acp` 2.3.0 and `@agentclientprotocol/claude-agent-acp` 0.99.1 (advisory drift only; not independently bumppable).
+- Harness CLI pins refreshed: `@github/copilot` 1.0.121, `@kilocode/cli` 7.8.40, `@qwen-code/qwen-code` 0.29.4, `@google/gemini-cli` 0.72.0, `@factory/cli` 1.28.0. `pnpm` 12.26.0, `uv` 0.13.13. `opencode-ai` 1.19.6 and `@mariozechner/pi-coding-agent` 0.73.1 stay at latest.
+- The pin freshness gate additionally reports ACP adapter drift (WARN by default, FAIL with `--strict`) and gained `--analysis` release-notes digests.
+- Release gate (`oc_pin_freshness.py`) passes for this release: all runtime-family pins at latest; remaining WARNs are the two transitive ACP adapters above.
+- Dockerfile pin comments document the 2026.12.3 bump; unicode-guard re-verified against the 2026.12.3 dist (universality sweep: 0 naive remnants across 16,645 files); ciao-mdns-guard anchor intact and patched.
+
 ## [0.7.13.53] - 2026-11-29
 
 OpenClaw bump 2026.11.11 → 2026.11.12 plus the image-activation capture-marker fix from `main`.

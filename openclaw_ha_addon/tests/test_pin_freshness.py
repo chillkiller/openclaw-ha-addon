@@ -101,7 +101,7 @@ class PinFreshnessTests(unittest.TestCase):
 
     def test_all_current_passes(self):
         pins = [
-            freshness.PackagePin("openclaw", "2026.11.12", freshness.RUNTIME_FAMILY),
+            freshness.PackagePin("openclaw", "2026.12.3", freshness.RUNTIME_FAMILY),
             freshness.PackagePin("opencode-ai", "1.19.6", freshness.HARNESS_FAMILY),
         ]
         result, output, error = self.check(pins)
@@ -136,14 +136,14 @@ class PinFreshnessTests(unittest.TestCase):
         self.assertEqual(
             actual,
             {
-                "@openclaw/acpx": "2026.11.12",
+                "@openclaw/acpx": "2026.12.3",
                 "opencode-ai": "1.19.6",
                 "@mariozechner/pi-coding-agent": "0.73.1",
-                "@github/copilot": "1.0.116",
-                "@kilocode/cli": "7.8.32",
-                "@qwen-code/qwen-code": "0.28.7",
-                "@google/gemini-cli": "0.71.1",
-                "@factory/cli": "1.21.1",
+                "@github/copilot": "1.0.121",
+                "@kilocode/cli": "7.8.40",
+                "@qwen-code/qwen-code": "0.29.4",
+                "@google/gemini-cli": "0.72.0",
+                "@factory/cli": "1.28.0",
                 "@iflow-ai/iflow-cli": "0.5.19",
             },
         )
@@ -152,13 +152,45 @@ class PinFreshnessTests(unittest.TestCase):
             {"@openclaw/acpx"},
         )
 
+    def test_adapter_lookup_failure_does_not_break_gate(self):
+        def boom(_acpx_version, _timeout):
+            raise freshness.RegistryError("network down")
+
+        pins = freshness.load_pins(adapter_lookup=boom)
+        npm = {pin.package for pin in pins}
+        self.assertNotIn("@agentclientprotocol/codex-acp", npm)
+        self.assertNotIn("@agentclientprotocol/claude-agent-acp", npm)
+        self.assertIn("openclaw", npm)  # rest of the gate still intact
+
+    def test_acp_adapters_warn_by_default_and_fail_under_strict(self):
+        pins = [
+            freshness.PackagePin(
+                "@agentclientprotocol/codex-acp", "2.3.0", freshness.ACP_ADAPTER_FAMILY
+            )
+        ]
+        result, output, _ = self.check(
+            pins, latest={"@agentclientprotocol/codex-acp": "2.13.0"}
+        )
+        self.assertEqual(result, freshness.EXIT_OK)
+        self.assertIn("@agentclientprotocol/codex-acp | pin=2.3.0 | latest=2.13.0 | WARN", output)
+        strict_result, strict_output, _ = self.check(
+            pins,
+            strict=True,
+            latest={"@agentclientprotocol/codex-acp": "2.13.0"},
+        )
+        self.assertEqual(strict_result, freshness.EXIT_DRIFT)
+        self.assertIn("| FAIL", strict_output)
+
     def test_real_dockerfile_runtime_pin_is_included(self):
         runtime = freshness.extract_runtime_pin()
         self.assertEqual(
             runtime,
-            freshness.PackagePin("openclaw", "2026.11.12", freshness.RUNTIME_FAMILY),
+            freshness.PackagePin("openclaw", "2026.12.3", freshness.RUNTIME_FAMILY),
         )
-        self.assertEqual(freshness.load_pins()[0], runtime)
+        self.assertEqual(
+            freshness.load_pins(adapter_lookup=lambda _v, _t: {})[0],
+            runtime,
+        )
 
     def test_real_dockerfile_image_pins_are_included(self):
         pins = freshness.extract_image_pins()
@@ -167,14 +199,19 @@ class PinFreshnessTests(unittest.TestCase):
             {
                 "node-llama-cpp": "3.22.4",
                 "mcporter": "0.17.1",
-                "pnpm": "12.23.0",
+                "pnpm": "12.26.0",
             },
         )
         self.assertEqual({pin.family for pin in pins}, {freshness.IMAGE_FAMILY})
 
     def test_load_pins_enumerates_every_bundled_pin(self):
-        pins = freshness.load_pins()
-        self.assertEqual(len(pins), 22)
+        pins = freshness.load_pins(
+            adapter_lookup=lambda acpx_version, _timeout: {
+                "@agentclientprotocol/codex-acp": "2.3.0",
+                "@agentclientprotocol/claude-agent-acp": "0.99.1",
+            }
+        )
+        self.assertEqual(len(pins), 24)
         self.assertEqual(
             {pin.package for pin in pins if pin.ecosystem == freshness.NPM_ECOSYSTEM},
             {
@@ -191,6 +228,15 @@ class PinFreshnessTests(unittest.TestCase):
                 "node-llama-cpp",
                 "mcporter",
                 "pnpm",
+                "@agentclientprotocol/codex-acp",
+                "@agentclientprotocol/claude-agent-acp",
+            },
+        )
+        self.assertEqual(
+            {pin.package for pin in pins if pin.family == freshness.ACP_ADAPTER_FAMILY},
+            {
+                "@agentclientprotocol/codex-acp",
+                "@agentclientprotocol/claude-agent-acp",
             },
         )
         self.assertEqual(
@@ -396,7 +442,7 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
             {pin.package: pin.pin for pin in pins},
             {
                 "oven-sh/bun": "bun-v1.4.5",
-                "astral-sh/uv": "0.13.10",
+                "astral-sh/uv": "0.13.13",
                 "tsl0922/ttyd": "1.7.7",
             },
         )
@@ -428,7 +474,7 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/latest/download/bun-linu
     def test_strict_fails_on_github_release_drift(self):
         pins = [
             freshness.PackagePin(
-                "astral-sh/uv", "0.13.10", freshness.IMAGE_FAMILY,
+                "astral-sh/uv", "0.13.13", freshness.IMAGE_FAMILY,
                 freshness.GITHUB_ECOSYSTEM,
             )
         ]

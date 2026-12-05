@@ -107,6 +107,17 @@ http {
       add_header Content-Type application/json;
     }
 
+    # Forwarded-header contract (HA Ingress -> Gateway, 2026-12):
+    # HA Core + Supervisor build the X-Forwarded-For chain themselves and
+    # append the real client IP on the right. This nginx passes the chain
+    # through and appends the supervisor peer. The gateway walks the chain
+    # right-to-left and skips trusted proxies (127.0.0.1, ::1, 172.30.32.0/23 —
+    # ensured in gateway.trustedProxies by oc_config_helper); spoofed
+    # client-side entries on the left are ignored. Returning an EMPTY
+    # X-Forwarded-For while any x-forwarded-* header is present (e.g. the
+    # X-Forwarded-Prefix that HA Core >= 2026.11 sends on every ingress
+    # request) makes the gateway answer 403 proxy_attribution_required —
+    # that is the outage this rework fixes.
     # Gateway readiness proxy for the landing page JS.
     # Avoids hard-coding the gateway port in the frontend and works across
     # ingress_only / lan_http / lan_https internal port differences.
@@ -118,10 +129,13 @@ http {
       # the connection as remote and rejects the WebSocket handshake.
       # Force the loopback Host so the gateway keeps treating this as local.
       proxy_set_header Host 127.0.0.1:__GATEWAY_INTERNAL_PORT__;
-      proxy_set_header X-Real-IP "";
-      proxy_set_header X-Forwarded-For "";
-      proxy_set_header X-Forwarded-Host "";
-      proxy_set_header X-Forwarded-Proto "";
+      proxy_set_header X-Real-IP $remote_addr;
+      # Forwarding contract (see top-of-file note): pass the HA-built
+      # X-Forwarded-For chain through, extended by the supervisor peer.
+      # Empty XFF => gateway refuses with proxy_attribution_required.
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+      proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
       proxy_set_header Forwarded "";
       access_log off;
     }
@@ -134,11 +148,13 @@ http {
     }
 
     # WebUI — OpenClaw Gateway (loopback, WebSocket-capable)
-    # NOTE: Do NOT set X-Forwarded-* / X-Real-IP here. OpenClaw 2026.8.2
-    # treats loopback requests with forwarded-header evidence as proxy-shaped
-    # traffic and rejects them with proxy_attribution_required unless they pass
-    # trusted-proxy auth. We run the gateway locally in token-auth mode, so we
-    # keep the request as plain local-direct traffic.
+    # Forwarded-header contract: nginx passes HA's X-Forwarded-For chain
+    # through (appended with the supervisor peer) so the gateway can attribute
+    # the request; gateway.trustedProxies must cover loopback + the hassio
+    # network (the addon's oc_config_helper ensures this automatically).
+    # Since OpenClaw 2026.11 every HA ingress request carries X-Forwarded-*
+    # headers, so stripping them no longer yields "local-direct" — it yields
+    # 403 proxy_attribution_required. See REPAIR_STATUS / N1.
 
     # WebSocket clients (HA Supervisor ingress bridge) request the panel path
     # WITHOUT a trailing slash when the ControlUI stored the gateway URL as
@@ -158,10 +174,13 @@ http {
       proxy_set_header Upgrade $http_upgrade;
       proxy_set_header Connection $connection_upgrade;
       proxy_set_header Host 127.0.0.1:__GATEWAY_INTERNAL_PORT__;
-      proxy_set_header X-Real-IP "";
-      proxy_set_header X-Forwarded-For "";
-      proxy_set_header X-Forwarded-Host "";
-      proxy_set_header X-Forwarded-Proto "";
+      proxy_set_header X-Real-IP $remote_addr;
+      # Forwarding contract (see top-of-file note): pass the HA-built
+      # X-Forwarded-For chain through, extended by the supervisor peer.
+      # Empty XFF => gateway refuses with proxy_attribution_required.
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+      proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
       proxy_set_header Forwarded "";
       proxy_set_header Accept-Encoding identity;
       proxy_read_timeout 86400s;
@@ -197,10 +216,13 @@ http {
       # the connection as remote and rejects the WebSocket handshake.
       # Force the loopback Host so the gateway keeps treating this as local.
       proxy_set_header Host 127.0.0.1:__GATEWAY_INTERNAL_PORT__;
-      proxy_set_header X-Real-IP "";
-      proxy_set_header X-Forwarded-For "";
-      proxy_set_header X-Forwarded-Host "";
-      proxy_set_header X-Forwarded-Proto "";
+      proxy_set_header X-Real-IP $remote_addr;
+      # Forwarding contract (see top-of-file note): pass the HA-built
+      # X-Forwarded-For chain through, extended by the supervisor peer.
+      # Empty XFF => gateway refuses with proxy_attribution_required.
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+      proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
       proxy_set_header Forwarded "";
       __WEBUI_AUTH_HEADER__
       proxy_read_timeout 86400s;
@@ -265,10 +287,13 @@ http {
       proxy_pass http://127.0.0.1:__GATEWAY_INTERNAL_PORT__/webui/assets/;
       proxy_http_version 1.1;
       proxy_set_header Host 127.0.0.1:__GATEWAY_INTERNAL_PORT__;
-      proxy_set_header X-Real-IP "";
-      proxy_set_header X-Forwarded-For "";
-      proxy_set_header X-Forwarded-Host "";
-      proxy_set_header X-Forwarded-Proto "";
+      proxy_set_header X-Real-IP $remote_addr;
+      # Forwarding contract (see top-of-file note): pass the HA-built
+      # X-Forwarded-For chain through, extended by the supervisor peer.
+      # Empty XFF => gateway refuses with proxy_attribution_required.
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+      proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
       proxy_set_header Forwarded "";
       proxy_set_header Accept-Encoding $http_accept_encoding;
       proxy_hide_header X-Frame-Options;
@@ -283,10 +308,13 @@ http {
       proxy_pass http://127.0.0.1:__GATEWAY_INTERNAL_PORT__/webui/themes/;
       proxy_http_version 1.1;
       proxy_set_header Host 127.0.0.1:__GATEWAY_INTERNAL_PORT__;
-      proxy_set_header X-Real-IP "";
-      proxy_set_header X-Forwarded-For "";
-      proxy_set_header X-Forwarded-Host "";
-      proxy_set_header X-Forwarded-Proto "";
+      proxy_set_header X-Real-IP $remote_addr;
+      # Forwarding contract (see top-of-file note): pass the HA-built
+      # X-Forwarded-For chain through, extended by the supervisor peer.
+      # Empty XFF => gateway refuses with proxy_attribution_required.
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+      proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
       proxy_set_header Forwarded "";
       proxy_set_header Accept-Encoding $http_accept_encoding;
       proxy_hide_header X-Frame-Options;

@@ -366,6 +366,30 @@ def apply_network_settings(
             del auth["trustedProxy"]
             changes.append("removed auth.trustedProxy")
 
+    # The bundled nginx ingress always proxies the gateway from loopback,
+    # and the HA supervisor ingress chain (172.30.32.0/23) terminates in
+    # front of it. Since OpenClaw 2026.11 every ingress request carries
+    # X-Forwarded-* headers, so the gateway needs both ranges in
+    # trustedProxies to resolve the client identity; without them every
+    # gateway-authenticated route answers 403 proxy_attribution_required.
+    # Ensure the base entries exist in every mode; operator-defined entries
+    # are preserved and only missing base entries are appended.
+    BASE_TRUSTED_PROXIES = ("127.0.0.1", "::1", "172.30.32.0/23")
+    existing_proxies = gateway.get("trustedProxies")
+    if existing_proxies is not None and not isinstance(existing_proxies, list):
+        print(
+            f"WARN: gateway.trustedProxies is not a list ({type(existing_proxies).__name__}); "
+            "ignoring the current value and rebuilding it from the required base set"
+        )
+        existing_proxies = []
+    elif existing_proxies is None:
+        existing_proxies = []
+    merged_proxies = list(dict.fromkeys([*existing_proxies, *BASE_TRUSTED_PROXIES]))
+    if merged_proxies != existing_proxies:
+        gateway["trustedProxies"] = merged_proxies
+        added = [p for p in merged_proxies if p not in existing_proxies]
+        changes.append(f"trustedProxies ensured (added: {', '.join(added)})")
+
     # Remove legacy/deprecated keys from earlier app versions.
     for stale in ("access_mode", "gateway_bind_mode", "gateway_auth_mode"):
         if stale in gateway:

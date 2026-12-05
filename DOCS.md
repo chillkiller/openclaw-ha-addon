@@ -366,7 +366,9 @@ Top-level knobs (not inside a section): `timezone`, `network_mode`,
 | `network_mode` | `ingress_only` / `lan_http` / `lan_https` / `reverse_proxy` / `tailnet_serve` / `tailnet_funnel` | `ingress_only` | **Single source of truth** for gateway bind/auth/TLS presets. See [Accessing the Gateway Web UI](#4-accessing-the-gateway-web-ui) |
 | `gateway_public_url` | string | _(empty)_ | Public URL for the "Open Gateway Web UI" button. Auto-constructed in `lan_https` mode if empty. Example: `https://192.0.2.119:18789`. In newer versions this origin is also merged into `gateway.controlUi.allowedOrigins` to reduce reverse-proxy origin errors. |
 | `enable_openai_api` | bool | `false` | Enable the OpenAI-compatible `/v1/chat/completions` endpoint. Required for [Assist pipeline integration](#6c-assist-pipeline-integration-openai-api) |
-| `gateway_trusted_proxies` | string | _(empty)_ | Comma-separated trusted proxy IP/CIDR list used with `network_mode: reverse_proxy`. |
+| `gateway_trusted_proxies` | string | _(empty)_ | Comma-separated trusted proxy IP/CIDR list used with `network_mode: reverse_proxy`. Independently of this, the app always ensures the loopback pair (`127.0.0.1`, `::1`) and the Home Assistant supervisor range (`172.30.32.0/23`) are present, because the bundled nginx ingress is the proxy in front of the gateway and must be attributable (otherwise every gateway-authenticated route answers `403 proxy_attribution_required` once forwarding headers are present). Operator entries are preserved, never removed. |
+| `mdns_mode` | `off` / `minimal` / `full` | `minimal` | mDNS/Bonjour advertisement for the gateway. When enabled, the mDNS hostname is always also bound to the TLS certificate (DNS SAN, valid for IPv4 and IPv6, plus stable global IPv6 addresses as IP SANs) and added to `gateway.controlUi.allowedOrigins` as `https://<host>.local:<port>`. Set to `off` to disable advertisement entirely. |
+| `mdns_host_name` | string | `openclaw` | Hostname to advertise (without `.local`) and to bind certificate and allowed origins to. Example: `openclaw` → reachable as `https://openclaw.local:18789`. |
 | `gateway_additional_allowed_origins` | string | _(empty)_ | Comma-separated additional origins merged into `gateway.controlUi.allowedOrigins` in `lan_https` mode (example: `https://ha.example.com:8443,capacitor://localhost`). |
 | `controlui_disable_device_auth` | bool | `true` | Controls `gateway.controlUi.dangerouslyDisableDeviceAuth` in `lan_https` mode. **ON (recommended):** skip per-device pairing approval, avoid error 1008 on LAN HTTPS, token auth still required. **OFF:** enforce per-device pairing prompts (stricter, but more friction). |
 | `gateway_env_vars` | list of `{name, value}` | `[]` | Environment variables exported to the gateway process at startup. UI format: list entries with `name` and `value` (example: `name=OPENAI_API_KEY`, `value=sk-...`). Limits: max 50 vars, key length 255, value length 10000. Reserved runtime keys are blocked (for example `PATH`, `HOME`, `NODE_OPTIONS`, `NODE_PATH`, `OPENCLAW_*`, proxy vars). Legacy string/object formats are still accepted for backward compatibility. |
@@ -424,8 +426,8 @@ Top-level knobs (not inside a section): `timezone`, `network_mode`,
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `mdns_mode` | `off` / `minimal` / `full` | `minimal` | mDNS/Bonjour advertisement: off, core TXT keys (default), or verbose TXT metadata |
-| `mdns_host_name` | string | `openclaw` | Hostname to advertise (without `.local`) |
+| `mdns_mode` | `off` / `minimal` / `full` | `minimal` | **Moved to the Gateway / Network section above** (the legacy keys under `logging_diag` still work but are ignored when the `gateway_ext` values are set). |
+| `mdns_host_name` | string | `openclaw` | **Moved to the Gateway / Network section above.** |
 
 ### Harness group (coding backends, v0.7.13.30 — renamed & re-grouped)
 
@@ -881,11 +883,11 @@ add-on still writes native Codex configuration for clients that read
 | Harness | npm package | Pin |
 |---|---|---|
 | Pi | `@mariozechner/pi-coding-agent` | `0.73.1` |
-| Copilot | `@github/copilot` | `1.0.116` |
-| Kilo | `@kilocode/cli` | `7.8.32` |
-| Qwen | `@qwen-code/qwen-code` | `0.28.7` |
-| Gemini | `@google/gemini-cli` | `0.71.1` |
-| Droid | `@factory/cli` | `1.21.1` |
+| Copilot | `@github/copilot` | `1.0.121` |
+| Kilo | `@kilocode/cli` | `7.8.40` |
+| Qwen | `@qwen-code/qwen-code` | `0.29.4` |
+| Gemini | `@google/gemini-cli` | `0.72.0` |
+| Droid | `@factory/cli` | `1.28.0` |
 | iFlow | `@iflow-ai/iflow-cli` | `0.5.19` |
 
 #### Codex configuration ownership
