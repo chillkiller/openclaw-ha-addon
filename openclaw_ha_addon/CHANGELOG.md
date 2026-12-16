@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
+## [0.7.13.55] - 2026-12-16
+
+OpenClaw 2026.12.3 → 2026.12.12 (pin held below the freshly published 2026.12.13 on purpose). Highlights:
+
+- Control UI: `no-store` for missing assets + guarded reload (2026.12.7), pairing repair for local token/no-auth setups (PAIRING_REQUIRED metadata-upgrade, 2026.12.8), large avatars no longer forwarded to the model + avatar UI fix (2026.12.11), restored attachments/avatars/backgrounds and HTTPS proxy with separate sign-ins via `X-OpenClaw-Gateway-Authorization` (2026.12.12) — potentially relevant to the Ingress avatar path, not yet verified.
+- Dreaming/idle summaries are now enabled by default above ~150k tokens — worth watching on local (Ollama) deployments; no change made to our config, flagged for owner decision.
+- unicode-guard re-verified against the 2026.12.12 dist (0 remnants / 18,012 files); ciao-mdns-guard unchanged (@homebridge/ciao stays 1.3.12).
+- Pin gate: exit 1, expected — both openclaw and @openclaw/acpx pins (2026.12.12) lag the fresh 2026.12.13; intentional per owner decision (2026.12.13 not yet documented for adoption). All other pins OK.
+
 ## [0.7.13.54] - 2026-12-05
 
 OpenClaw 2026.11.12 → 2026.12.3 (+ @openclaw/acpx in lockstep). Fixes the HA Ingress 403 regression (`proxy_attribution_required`) and finishes the mDNS hardening.
