@@ -9,12 +9,15 @@ For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
 ## [0.7.13.55] - 2026-12-16
 
-OpenClaw 2026.12.3 → 2026.12.12 (pin held below the freshly published 2026.12.13 on purpose). Highlights:
+OpenClaw 2026.12.3 → 2026.12.14 (2026.12.13 skipped; 12.14 is the current latest). Highlights:
 
-- Control UI: `no-store` for missing assets + guarded reload (2026.12.7), pairing repair for local token/no-auth setups (PAIRING_REQUIRED metadata-upgrade, 2026.12.8), large avatars no longer forwarded to the model + avatar UI fix (2026.12.11), restored attachments/avatars/backgrounds and HTTPS proxy with separate sign-ins via `X-OpenClaw-Gateway-Authorization` (2026.12.12) — potentially relevant to the Ingress avatar path, not yet verified.
-- Dreaming/idle summaries are now enabled by default above ~150k tokens — worth watching on local (Ollama) deployments; no change made to our config, flagged for owner decision.
-- unicode-guard re-verified against the 2026.12.12 dist (0 remnants / 18,012 files); ciao-mdns-guard unchanged (@homebridge/ciao stays 1.3.12).
-- Pin gate: exit 1, expected — both openclaw and @openclaw/acpx pins (2026.12.12) lag the fresh 2026.12.13; intentional per owner decision (2026.12.13 not yet documented for adoption). All other pins OK.
+- Chat/startup reliability: Gateway no longer runs out of memory loading large session lists at startup; startup crash fix for multi-agent model refresh; Control-UI disconnect/reload reliability; chat history catch-up instead of queueing every update.
+- Attachments routed to the requesting conversation; Telegram attachment retries on connection drops; room greetings no longer attach unreadable local files.
+- Update hardening: no double state-store re-check on update start; update rehearsal path-collision fixed; auto-installed plugins stay disabled until configured; session-store cleanup respects a running Gateway.
+- Context: sessions stay stable across same-provider model switches; reasoning limits honoured for DeepSeek V4 Pro / GLM 5.x; OpenAI transcription stays on the configured account.
+- Dreaming/idle summaries remain enabled by default above ~150k tokens upstream — unchanged, flagged for owner decision.
+- unicode-guard re-verified against the 2026.12.14 dist (0 remnants / 18,066 files); ciao-mdns-guard unchanged (@homebridge/ciao stays 1.3.12).
+- Pin gate: exit 0 (all pins current).
 
 ## [0.7.13.54] - 2026-12-05
 
