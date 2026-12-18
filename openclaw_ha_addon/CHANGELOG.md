@@ -18,6 +18,7 @@ OpenClaw 2026.12.3 → 2026.12.14 (2026.12.13 skipped; 12.14 is the current late
 - Dreaming/idle summaries remain enabled by default above ~150k tokens upstream — unchanged, flagged for owner decision.
 - unicode-guard re-verified against the 2026.12.14 dist (0 remnants / 18,066 files); ciao-mdns-guard unchanged (@homebridge/ciao stays 1.3.12).
 - Pin gate: exit 0 (all pins current).
+- Harness/tooling pins refreshed to latest at build time: Copilot 1.0.128, Kilo 7.9.0, Qwen Code 0.30.6, Gemini CLI 0.74.1, Factory Droid 1.36.1, mcporter 0.18.0, pnpm 12.29.0, Go 1.27.5, uv 0.14.0; crawl4ai 0.9.6 and floors unchanged. The two ACP adapters stay at the versions acpx depends on.
 
 ## [0.7.13.54] - 2026-12-05
 

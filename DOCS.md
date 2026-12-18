@@ -883,11 +883,11 @@ add-on still writes native Codex configuration for clients that read
 | Harness | npm package | Pin |
 |---|---|---|
 | Pi | `@mariozechner/pi-coding-agent` | `0.73.1` |
-| Copilot | `@github/copilot` | `1.0.121` |
-| Kilo | `@kilocode/cli` | `7.8.40` |
-| Qwen | `@qwen-code/qwen-code` | `0.29.4` |
-| Gemini | `@google/gemini-cli` | `0.72.0` |
-| Droid | `@factory/cli` | `1.28.0` |
+| Copilot | `@github/copilot` | `1.0.128` |
+| Kilo | `@kilocode/cli` | `7.9.0` |
+| Qwen | `@qwen-code/qwen-code` | `0.30.6` |
+| Gemini | `@google/gemini-cli` | `0.74.1` |
+| Droid | `@factory/cli` | `1.36.1` |
 | iFlow | `@iflow-ai/iflow-cli` | `0.5.19` |
 
 #### Codex configuration ownership

@@ -458,7 +458,7 @@ raise SystemExit(0)
         self.assertNotIn("npm", function)
         self.assertNotIn(".mcp_ha_configured", function)
         dockerfile = (ADDON_DIR / "Dockerfile").read_text(encoding="utf-8")
-        self.assertIn("npm install -g mcporter@0.17.1", dockerfile)
+        self.assertIn("npm install -g mcporter@0.18.0", dockerfile)
 
     def test_way_2_writes_oauth_definition_without_mcporter_or_npm(self) -> None:
         env = self.env.copy()

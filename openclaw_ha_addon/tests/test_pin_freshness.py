@@ -85,9 +85,9 @@ class PinFreshnessTests(unittest.TestCase):
 
     def test_image_tool_behind_latest_only_warns_by_default(self):
         pins = [freshness.PackagePin("mcporter", "0.16.9", freshness.IMAGE_FAMILY)]
-        result, output, _ = self.check(pins, latest={"mcporter": "0.17.1"})
+        result, output, _ = self.check(pins, latest={"mcporter": "0.18.0"})
         self.assertEqual(result, freshness.EXIT_OK)
-        self.assertIn("mcporter | pin=0.16.9 | latest=0.17.1 | WARN", output)
+        self.assertIn("mcporter | pin=0.16.9 | latest=0.18.0 | WARN", output)
 
     def test_strict_fails_on_image_tool_drift(self):
         pins = [freshness.PackagePin("pnpm", "12.17.0", freshness.IMAGE_FAMILY)]
@@ -139,11 +139,11 @@ class PinFreshnessTests(unittest.TestCase):
                 "@openclaw/acpx": "2026.12.14",
                 "opencode-ai": "1.19.6",
                 "@mariozechner/pi-coding-agent": "0.73.1",
-                "@github/copilot": "1.0.121",
-                "@kilocode/cli": "7.8.40",
-                "@qwen-code/qwen-code": "0.29.4",
-                "@google/gemini-cli": "0.72.0",
-                "@factory/cli": "1.28.0",
+                "@github/copilot": "1.0.128",
+                "@kilocode/cli": "7.9.0",
+                "@qwen-code/qwen-code": "0.30.6",
+                "@google/gemini-cli": "0.74.1",
+                "@factory/cli": "1.36.1",
                 "@iflow-ai/iflow-cli": "0.5.19",
             },
         )
@@ -198,8 +198,8 @@ class PinFreshnessTests(unittest.TestCase):
             {pin.package: pin.pin for pin in pins},
             {
                 "node-llama-cpp": "3.22.4",
-                "mcporter": "0.17.1",
-                "pnpm": "12.26.0",
+                "mcporter": "0.18.0",
+                "pnpm": "12.29.0",
             },
         )
         self.assertEqual({pin.family for pin in pins}, {freshness.IMAGE_FAMILY})
@@ -264,7 +264,7 @@ class PinFreshnessTests(unittest.TestCase):
         source = """\
 RUN npm install -g openclaw@2026.11.6 \\
     && npm install -g node-llama-cpp@3.22.3 \\
-    && npm install -g mcporter@0.17.1 \\
+    && npm install -g mcporter@0.18.0 \\
     && npm install -g pnpm@12.21.0 \\
     && npm install -g example-tool@2.0.0
 """
@@ -406,7 +406,7 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
         self.assertEqual(
             freshness.extract_go_pin(),
             freshness.PackagePin(
-                "go", "1.27.4", freshness.IMAGE_FAMILY, freshness.GO_ECOSYSTEM
+                "go", "1.27.5", freshness.IMAGE_FAMILY, freshness.GO_ECOSYSTEM
             ),
         )
 
@@ -414,15 +414,15 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
         pins = [
             freshness.PackagePin("go", "1.24.1", freshness.IMAGE_FAMILY, freshness.GO_ECOSYSTEM)
         ]
-        result, output, _ = self.check(pins, go_latest="1.27.4")
+        result, output, _ = self.check(pins, go_latest="1.27.5")
         self.assertEqual(result, freshness.EXIT_OK)
-        self.assertIn("go | pin=1.24.1 | latest=1.27.4 | WARN", output)
+        self.assertIn("go | pin=1.24.1 | latest=1.27.5 | WARN", output)
 
     def test_strict_fails_on_go_drift(self):
         pins = [
             freshness.PackagePin("go", "1.24.1", freshness.IMAGE_FAMILY, freshness.GO_ECOSYSTEM)
         ]
-        result, output, _ = self.check(pins, strict=True, go_latest="1.27.4")
+        result, output, _ = self.check(pins, strict=True, go_latest="1.27.5")
         self.assertEqual(result, freshness.EXIT_DRIFT)
         self.assertIn("| FAIL", output)
 
@@ -442,7 +442,7 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
             {pin.package: pin.pin for pin in pins},
             {
                 "oven-sh/bun": "bun-v1.4.5",
-                "astral-sh/uv": "0.13.13",
+                "astral-sh/uv": "0.14.0",
                 "tsl0922/ttyd": "1.7.7",
             },
         )
@@ -474,7 +474,7 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/latest/download/bun-linu
     def test_strict_fails_on_github_release_drift(self):
         pins = [
             freshness.PackagePin(
-                "astral-sh/uv", "0.13.13", freshness.IMAGE_FAMILY,
+                "astral-sh/uv", "0.14.0", freshness.IMAGE_FAMILY,
                 freshness.GITHUB_ECOSYSTEM,
             )
         ]

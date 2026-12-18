@@ -1490,11 +1490,11 @@ class PersistentHarnessInstallTest(unittest.TestCase):
             "@openclaw/acpx": "2026.12.14",
             "opencode-ai": "1.19.6",
             "@mariozechner/pi-coding-agent": "0.73.1",
-            "@github/copilot": "1.0.121",
-            "@kilocode/cli": "7.8.40",
-            "@qwen-code/qwen-code": "0.29.4",
-            "@google/gemini-cli": "0.72.0",
-            "@factory/cli": "1.28.0",
+            "@github/copilot": "1.0.128",
+            "@kilocode/cli": "7.9.0",
+            "@qwen-code/qwen-code": "0.30.6",
+            "@google/gemini-cli": "0.74.1",
+            "@factory/cli": "1.36.1",
             "@iflow-ai/iflow-cli": "0.5.19",
         }
 
