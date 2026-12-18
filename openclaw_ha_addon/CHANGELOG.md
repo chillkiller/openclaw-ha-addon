@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
-## [0.7.13.55] - 2026-12-16
+## [0.7.13.55] - 2026-12-18
 
 OpenClaw 2026.12.3 → 2026.12.14 (2026.12.13 skipped; 12.14 is the current latest). Highlights:
 

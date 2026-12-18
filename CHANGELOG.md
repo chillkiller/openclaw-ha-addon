@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Each entry summarizes user-visible changes. Full engineering notes:
 [openclaw_ha_addon/CHANGELOG.md](openclaw_ha_addon/CHANGELOG.md).
 
-## [0.7.13.55] - 2026-12-16
+## [0.7.13.55] - 2026-12-18
 
 OpenClaw 2026.12.3 → 2026.12.14 (2026.12.13 skipped; 12.14 is the current latest). All package pins moved to the latest supported versions available at build time: Copilot 1.0.128, Kilo 7.9.0, Qwen Code 0.30.6, Gemini CLI 0.74.1, Factory Droid 1.36.1, mcporter 0.18.0, pnpm 12.29.0, Go 1.27.5, uv 0.14.0 (`@agentclientprotocol/codex-acp` 2.3.0 and `@agentclientprotocol/claude-agent-acp` 0.99.1 stay pinned — they are dependencies of `@openclaw/acpx`). crawl4ai 0.9.6, playwright/patchright/brotli floors, opencode-ai 1.19.6, pi-coding-agent 0.73.1, qwen iflow-cli 0.5.19, node-llama-cpp 3.22.4, bun-v1.4.5, ttyd 1.7.7 were already at latest.
 
