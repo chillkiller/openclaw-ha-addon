@@ -101,7 +101,7 @@ class PinFreshnessTests(unittest.TestCase):
 
     def test_all_current_passes(self):
         pins = [
-            freshness.PackagePin("openclaw", "2026.12.14", freshness.RUNTIME_FAMILY),
+            freshness.PackagePin("openclaw", "2026.12.15", freshness.RUNTIME_FAMILY),
             freshness.PackagePin("opencode-ai", "1.19.6", freshness.HARNESS_FAMILY),
         ]
         result, output, error = self.check(pins)
@@ -136,14 +136,14 @@ class PinFreshnessTests(unittest.TestCase):
         self.assertEqual(
             actual,
             {
-                "@openclaw/acpx": "2026.12.14",
+                "@openclaw/acpx": "2026.12.15",
                 "opencode-ai": "1.19.6",
                 "@mariozechner/pi-coding-agent": "0.73.1",
-                "@github/copilot": "1.0.128",
-                "@kilocode/cli": "7.9.0",
+                "@github/copilot": "1.0.129",
+                "@kilocode/cli": "7.10.0",
                 "@qwen-code/qwen-code": "0.30.6",
                 "@google/gemini-cli": "0.74.1",
-                "@factory/cli": "1.36.1",
+                "@factory/cli": "1.37.0",
                 "@iflow-ai/iflow-cli": "0.5.19",
             },
         )
@@ -185,7 +185,7 @@ class PinFreshnessTests(unittest.TestCase):
         runtime = freshness.extract_runtime_pin()
         self.assertEqual(
             runtime,
-            freshness.PackagePin("openclaw", "2026.12.14", freshness.RUNTIME_FAMILY),
+            freshness.PackagePin("openclaw", "2026.12.15", freshness.RUNTIME_FAMILY),
         )
         self.assertEqual(
             freshness.load_pins(adapter_lookup=lambda _v, _t: {})[0],
@@ -199,7 +199,7 @@ class PinFreshnessTests(unittest.TestCase):
             {
                 "node-llama-cpp": "3.22.4",
                 "mcporter": "0.18.0",
-                "pnpm": "12.29.0",
+                "pnpm": "12.30.1",
             },
         )
         self.assertEqual({pin.family for pin in pins}, {freshness.IMAGE_FAMILY})
@@ -441,7 +441,7 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
         self.assertEqual(
             {pin.package: pin.pin for pin in pins},
             {
-                "oven-sh/bun": "bun-v1.4.5",
+                "oven-sh/bun": "bun-v1.5.0",
                 "astral-sh/uv": "0.14.0",
                 "tsl0922/ttyd": "1.7.7",
             },
@@ -463,13 +463,13 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/latest/download/bun-linu
     def test_github_release_drift_warns_by_default(self):
         pins = [
             freshness.PackagePin(
-                "oven-sh/bun", "bun-v1.4.5", freshness.IMAGE_FAMILY,
+                "oven-sh/bun", "bun-v1.5.0", freshness.IMAGE_FAMILY,
                 freshness.GITHUB_ECOSYSTEM,
             )
         ]
         result, output, _ = self.check(pins, github_latest={"oven-sh/bun": "bun-v1.4.6"})
         self.assertEqual(result, freshness.EXIT_OK)
-        self.assertIn("oven-sh/bun | pin=bun-v1.4.5 | latest=bun-v1.4.6 | WARN", output)
+        self.assertIn("oven-sh/bun | pin=bun-v1.5.0 | latest=bun-v1.4.6 | WARN", output)
 
     def test_strict_fails_on_github_release_drift(self):
         pins = [
@@ -551,18 +551,18 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/latest/download/bun-linu
         with tempfile.TemporaryDirectory() as tmp:
             df = self._write_dockerfile(
                 tmp,
-                'ENV BUN_URL="https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip"\n',
+                'ENV BUN_URL="https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip"\n',
             )
             pins = freshness.extract_github_release_pins(df)
-            self.assertEqual([(p.package, p.pin) for p in pins], [("oven-sh/bun", "bun-v1.4.5")])
+            self.assertEqual([(p.package, p.pin) for p in pins], [("oven-sh/bun", "bun-v1.5.0")])
 
     def test_github_release_same_repo_two_assets_allowed(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             df = self._write_dockerfile(
                 tmp,
-                'RUN curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip" -o /tmp/bun.zip \\\n'
-                ' && curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-profile-linux-x64.zip" -o /tmp/bun-profile.zip\n',
+                'RUN curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip" -o /tmp/bun.zip \\\n'
+                ' && curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-profile-linux-x64.zip" -o /tmp/bun-profile.zip\n',
             )
             pins = freshness.extract_github_release_pins(df)
             self.assertEqual(len(pins), 2)
@@ -572,8 +572,8 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/latest/download/bun-linu
         with tempfile.TemporaryDirectory() as tmp:
             df = self._write_dockerfile(
                 tmp,
-                'RUN curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip" -o /tmp/a \\\n'
-                ' && curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip" -o /tmp/b\n',
+                'RUN curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip" -o /tmp/a \\\n'
+                ' && curl -fSL "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip" -o /tmp/b\n',
             )
             with self.assertRaises(freshness.PinParseError):
                 freshness.extract_github_release_pins(df)

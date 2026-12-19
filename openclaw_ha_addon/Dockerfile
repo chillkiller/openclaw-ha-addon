@@ -1,5 +1,5 @@
 # OpenClaw HA-App v0.7.13 — Debian Bookworm Full-Stack
-# OpenClaw 2026.12.14 + node-llama-cpp@3.22.4 + mcporter@0.18.0 + CUPS/Scanner + crawl4ai + Go-PATH-Fix + D-Bus/Avahi
+# OpenClaw 2026.12.15 + node-llama-cpp@3.22.4 + mcporter@0.18.0 + CUPS/Scanner + crawl4ai + Go-PATH-Fix + D-Bus/Avahi
 # Builder stage removed (dead code since v0.7.5.1 — never wired)
 # Build dependencies are kept in the final image so runtime native builds work
 # NOTE: Since HA Supervisor 2026.04, build.yaml is obsolete. Base image must be
@@ -9,7 +9,7 @@ FROM ghcr.io/home-assistant/${BUILD_ARCH}-base-debian:bookworm
 
 # Labels required when not using the official GitHub builder action
 LABEL \
-  io.hass.version="0.7.13.55" \
+  io.hass.version="0.7.13.56" \
   io.hass.type="app" \
   io.hass.arch="aarch64|amd64"
 
@@ -149,8 +149,8 @@ RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|arm64
        fi
 
 RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch64|;s|amd64|x64|') \
-    && echo "Installing Bun 1.4.5 for architecture: ${ARCH}" \
-    && curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-${ARCH}.zip" -o /tmp/bun.zip \
+    && echo "Installing Bun 1.5.0 for architecture: ${ARCH}" \
+    && curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-${ARCH}.zip" -o /tmp/bun.zip \
     && unzip -oqd /tmp /tmp/bun.zip \
     && mv /tmp/bun-linux-${ARCH}/bun /usr/local/bin/bun \
     && chmod +x /usr/local/bin/bun \
@@ -309,7 +309,7 @@ RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch
     && chmod +x /usr/local/bin/ttyd
 
 # =============================================================================
-# Install OpenClaw 2026.12.14 + node-llama-cpp 3.22.4 + mcporter 0.18.0
+# Install OpenClaw 2026.12.15 + node-llama-cpp 3.22.4 + mcporter 0.18.0
 # Bundle node-llama-cpp in the image so the default local memory/embeddings
 # provider works in HAOS without requiring manual npm installs in /usr/lib.
 #
@@ -325,23 +325,14 @@ ENV NODE_LLAMA_CPP_POSTINSTALL=skip
 # engine bump). npm itself verifies the registry dist.integrity for the pinned
 # version; the post-install gate re-checks the exact installed version so a
 # silently wrong registry manifest fails the build loudly.
-# 2026-12-18 bump to 2026.12.14 (patch release on top of 2026.12.12): adds
-# Gateway memory fixes for large session lists at startup, multi-agent model
-# refresh crash fix, Control-UI disconnect/reload reliability fixes, Message
-# delivery and attachment fixes, and update-integrity hardening; the Node.js
-# line is derived from OpenClaw's own engines.node range (see oc_node_version.py),
-# so the image always ships the newest release OpenClaw supports; the unicode-guard
-# byte anchors and the sanitize anchor were re-verified against the 2026.12.14
-# dist (universality sweep: 0 remnants across 18,066 files), and @homebridge/ciao
-# stays pinned at 1.3.12, so the mDNS patch anchor is unchanged.
-# node-llama-cpp and pnpm move to current latest; mcporter stays at 0.18.0.
+# 2026-12-19 bump to 2026.12.15 (patch release on top of 2026.12.14): live steering for coding agents (steer-in-chat), auto-retry of replies at usage reset, Ollama/llmman model pull from Settings, Knowledge import improvements (Learn from Memory: /new + /reset notes, resumable imports), model switching in long chats with focused handoff, ACP session fixes; adds no breaking changes for this add-on. The Node.js line is derived from OpenClaw's own engines.node range (see oc_node_version.py), so the image always ships the newest release OpenClaw supports; the unicode-guard anchors and the sanitize anchor were re-verified against the 2026.12.15 dist (universality sweep: 0 remnants across 18,399 files), and @homebridge/ciao stayed pinned at 1.3.12 with the mDNS guard applied cleanly.
 RUN export PATH="/usr/bin:/bin:${PATH}"; \
-    npm install -g openclaw@2026.12.14 \
-    && /usr/bin/node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('/usr/lib/node_modules/openclaw/package.json','utf8'));if(p.version!=='2026.12.14'){console.error('ERROR: unexpected OpenClaw version installed: '+p.version);process.exit(1)};console.log('OpenClaw pin verified: '+p.version)" \
+    npm install -g openclaw@2026.12.15 \
+    && /usr/bin/node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('/usr/lib/node_modules/openclaw/package.json','utf8'));if(p.version!=='2026.12.15'){console.error('ERROR: unexpected OpenClaw version installed: '+p.version);process.exit(1)};console.log('OpenClaw pin verified: '+p.version)" \
     && python3 /tmp/oc_node_version.py --package-json /usr/lib/node_modules/openclaw/package.json --runtime-floors /usr/lib/node_modules/openclaw --verify "$(/usr/bin/node --version | sed 's/^v//')" \
     && npm install -g node-llama-cpp@3.22.4 \
     && npm install -g mcporter@0.18.0 \
-    && npm install -g pnpm@12.29.0 \
+    && npm install -g pnpm@12.30.1 \
     && install -D -m 0755 /tmp/oc_node_version.py /usr/local/lib/openclaw/oc_node_version.py \
     && rm -f /tmp/oc_node_version.py /tmp/Dockerfile \
     && npm cache clean --force

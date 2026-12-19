@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
+## [0.7.13.56] - 2026-12-19
+
+OpenClaw 2026.12.14 → 2026.12.15. Highlights:
+
+- Live steering for coding agents (mid-run corrections; compatible ACP agents).
+- Auto-retry of interrupted replies at usage-limit reset; optional provider switch to finish sooner.
+- Settings → Models can pull Ollama/llmman models (incl. progress view).
+- Learn from Memory: /new and /reset notes included in Knowledge imports; imports resumable; per-claim contradiction checks surfaced for review.
+- Model switching in long chats keeps goal + recent messages; ACP session fixes.
+- Update UX: step timing, restart grace period (up to 60 s) for active work, clearer update status.
+- unicode-guard re-verified against the 2026.12.15 dist (0 remnants / 18,399 files); ciao stays 1.3.12; ciao-mdns-guard applies cleanly. Pin gate: see gate output at tag time.
+- Harness/tooling pins refreshed to latest at build time (Copilot 1.0.129, Kilo 7.10.0, Droid 1.37.0, pnpm 12.30.1, bun 1.5.0); crawl4ai stays 0.9.6; uv 0.14.0, Go 1.27.5 unchanged.
+- No breaking changes for this add-on; ACP adapter pins unchanged (acpx deps).
+
 ## [0.7.13.55] - 2026-12-18
 
 OpenClaw 2026.12.3 → 2026.12.14 (2026.12.13 skipped; 12.14 is the current latest). Highlights:

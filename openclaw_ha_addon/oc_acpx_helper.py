@@ -106,7 +106,7 @@ PI_AGENT_DIR = Path("/config/.pi/agent")
 
 # npm package versions (bump when the app image is rebuilt)
 ACPX_PACKAGE = "@openclaw/acpx"
-OPENCLAW_ACPX_VERSION = os.environ.get("OPENCLAW_ACPX_VERSION", "2026.12.14")
+OPENCLAW_ACPX_VERSION = os.environ.get("OPENCLAW_ACPX_VERSION", "2026.12.15")
 OPENCODE_VERSION = os.environ.get("OPENCODE_VERSION", "1.19.6")
 OPENCODE_PACKAGE = os.environ.get("OPENCODE_PACKAGE", "opencode-ai")
 # Vendor package names and versions verified against the packages' own npm
@@ -114,15 +114,15 @@ OPENCODE_PACKAGE = os.environ.get("OPENCODE_PACKAGE", "opencode-ai")
 PI_PACKAGE = "@mariozechner/pi-coding-agent"
 PI_VERSION = os.environ.get("PI_VERSION", "0.73.1")
 COPILOT_PACKAGE = "@github/copilot"
-COPILOT_VERSION = os.environ.get("COPILOT_VERSION", "1.0.128")
+COPILOT_VERSION = os.environ.get("COPILOT_VERSION", "1.0.129")
 KILO_PACKAGE = "@kilocode/cli"
-KILO_VERSION = os.environ.get("KILO_VERSION", "7.9.0")
+KILO_VERSION = os.environ.get("KILO_VERSION", "7.10.0")
 QWEN_PACKAGE = "@qwen-code/qwen-code"
 QWEN_VERSION = os.environ.get("QWEN_VERSION", "0.30.6")
 GEMINI_PACKAGE = "@google/gemini-cli"
 GEMINI_VERSION = os.environ.get("GEMINI_VERSION", "0.74.1")
 DROID_PACKAGE = "@factory/cli"
-DROID_VERSION = os.environ.get("DROID_VERSION", "1.36.1")
+DROID_VERSION = os.environ.get("DROID_VERSION", "1.37.0")
 IFLOW_PACKAGE = "@iflow-ai/iflow-cli"
 IFLOW_VERSION = os.environ.get("IFLOW_VERSION", "0.5.19")
 REFERENCE_WORKER_AGENTS = frozenset({"codex", "claude", "opencode", "pi"})
