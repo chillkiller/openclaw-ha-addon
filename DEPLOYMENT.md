@@ -17,6 +17,7 @@
 > **Note (0.7.13.50):** releases 0.7.13.47 and 0.7.13.48 must not be installed: they contain a
 > defect of their own that stops the add-on during startup. Use 0.7.13.49 or 0.7.13.50.
 
+| 0.7.13.57 | 2026.12.16 | 2026-12-20 |
 | 0.7.13.56 | 2026.12.15 | 2026-12-19 |
 | 0.7.13.55 | 2026.12.14 | 2026-12-18 |
 | 0.7.13.54 | 2026.12.3 | 2026-12-05 |

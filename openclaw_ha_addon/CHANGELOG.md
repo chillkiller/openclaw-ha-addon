@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
+## [0.7.13.57] - 2026-12-20
+
+OpenClaw 2026.12.15 → 2026.12.16. Highlights:
+
+- Scheduler reliability: scheduled runs skip automatic retries after a failed run may have changed state; resumed sessions regain saved skill tools; recovered runs stop emitting false failure alerts.
+- Gateway restart: recognizes finished work instead of re-prompting or duplicating replies; long runs keep chats responsive.
+- Long chats keep your requests and match late tool results to the right calls across compaction.
+- Linux/containers: Gateway services respect parent memory limits and stay responsive during Codex startup.
+- Smaller npm package (packed repeated files).
+- Harness pins refreshed at build time: Qwen Code 0.30.8, Factory Droid 1.38.0.
+- Not included: Knowledge prompt-budget fix (upstream #228056, merged after this release) — expected in the next stable.
+- unicode-guard re-verified against the 2026.12.16 dist (0 remnants / 18,441 files); ciao stays 1.3.12; ciao-mdns-guard applies cleanly. Pin gate: see gate output at tag time.
+- No breaking changes; ACP adapter pins unchanged (acpx 2026.12.16 → same deps as 2026.12.15).
+
 ## [0.7.13.56] - 2026-12-19
 
 OpenClaw 2026.12.14 → 2026.12.15. Highlights:

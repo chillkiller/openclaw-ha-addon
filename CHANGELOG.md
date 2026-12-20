@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Each entry summarizes user-visible changes. Full engineering notes:
 [openclaw_ha_addon/CHANGELOG.md](openclaw_ha_addon/CHANGELOG.md).
 
+## [0.7.13.57] - 2026-12-20
+
+OpenClaw 2026.12.15 → 2026.12.16. Highlights relevant here: scheduled-task reliability (auto-retry skipped after possibly-changed runs, false failure alerts eliminated, resumed sessions regain skill tools), Gateway recognizes finished work after a restart (no spurious re-prompts), long-chat request/tool-result matching across compaction, Linux/container gateway memory-limit handling, smaller npm footprint. The Knowledge prompt-budget fix (upstream #228056) is NOT in this release and is expected in the next stable. unicode-guard re-verified against the 2026.12.16 dist (0 remnants / 18,441 files); ciao stays 1.3.12. Qwen Code 0.30.8 and Factory Droid 1.38.0 were picked up at build time after the gate flagged them.
+
 ## [0.7.13.56] - 2026-12-19
 
 OpenClaw 2026.12.14 → 2026.12.15. Harness/tooling pins refreshed to latest at build time (Copilot 1.0.129, Kilo 7.10.0, Qwen Code 0.30.6, Gemini CLI 0.74.1, Factory Droid 1.37.0, pnpm 12.30.1, bun 1.5.0); crawl4ai stays 0.9.6; uv 0.14.0 and Go 1.27.5 unchanged. Highlights relevant here: coding-agent live steering (mid-run corrections with compatible ACP agents), auto-retry of replies at usage-limit reset, model downloads from Settings (Ollama/llmman), Learn from Memory imports (/new and /reset notes, resumable Knowledge imports), long-chat model switching with focused handoff, ACP session fixes, update UX with restart grace period. No breaking changes for this add-on; `@agentclientprotocol/*` remain as acpx pins them (2.3.0 / 0.99.1); `@homebridge/ciao` stays 1.3.12; unicode-guard re-verified against the 2026.12.15 dist (0 remnants / 18,399 files).

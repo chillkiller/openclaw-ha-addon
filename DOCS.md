@@ -885,9 +885,9 @@ add-on still writes native Codex configuration for clients that read
 | Pi | `@mariozechner/pi-coding-agent` | `0.73.1` |
 | Copilot | `@github/copilot` | `1.0.129` |
 | Kilo | `@kilocode/cli` | `7.10.0` |
-| Qwen | `@qwen-code/qwen-code` | `0.30.6` |
+| Qwen | `@qwen-code/qwen-code` | `0.30.8` |
 | Gemini | `@google/gemini-cli` | `0.74.1` |
-| Droid | `@factory/cli` | `1.37.0` |
+| Droid | `@factory/cli` | `1.38.0` |
 | iFlow | `@iflow-ai/iflow-cli` | `0.5.19` |
 
 #### Codex configuration ownership
