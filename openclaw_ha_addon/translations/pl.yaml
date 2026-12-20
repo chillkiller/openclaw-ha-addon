@@ -131,6 +131,12 @@ configuration:
       mdns_host_name:
         name: Nazwa hosta mDNS
         description: Nazwa hosta do ogłaszania i powiązania z certyfikatem i źródłami (bez .local; domyślnie - openclaw). Przykład - openclaw, dostępny jako https://openclaw.local:18789
+      mdns_backend:
+        name: Backend mDNS (avahi/bonjour)
+        description: "'avahi' (domyślnie) rozgłasza <host>.local przez avahi-daemon wyłącznie na głównym interfejsie LAN i tylko IPv4 — niezawodny openclaw.local. 'bonjour' przywraca poprzednie zachowanie (wbudowany advertiser OpenClaw na wszystkich interfejsach). Bez efektu, gdy tryb mDNS jest wyłączony."
+        options:
+          avahi: Avahi (główny interfejs LAN, tylko IPv4, domyślny)
+          bonjour: Bonjour (wbudowany advertiser OpenClaw, wszystkie interfejsy)
   logging_diag:
     name: Logging & diagnostics
     description: Odbicie konsoli, poziomy logowania, ślad startu, nginx i DNS

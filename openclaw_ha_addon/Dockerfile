@@ -1,5 +1,6 @@
 # OpenClaw HA-App v0.7.13 — Debian Bookworm Full-Stack
 # OpenClaw 2026.12.16 + node-llama-cpp@3.22.4 + mcporter@0.18.0 + CUPS/Scanner + crawl4ai + Go-PATH-Fix + D-Bus/Avahi
+# v0.7.13.57: avahi-daemon + avahi-utils in the apt list (mDNS backend "avahi", see run.sh configure_avahi_mdns)
 # Builder stage removed (dead code since v0.7.5.1 — never wired)
 # Build dependencies are kept in the final image so runtime native builds work
 # NOTE: Since HA Supervisor 2026.04, build.yaml is obsolete. Base image must be
@@ -76,6 +77,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxrandr2 \
     libgbm1 \
     nginx \
+    # mDNS advertiser backend (v0.7.13.57): avahi-daemon publishes
+    # <mdns_host_name>.local on the primary LAN interface, IPv4 only;
+    # avahi-utils ships avahi-browse for LAN-side verification
+    avahi-daemon \
+    avahi-utils \
     jq \
     openssl \
     # Audio/Media Stack

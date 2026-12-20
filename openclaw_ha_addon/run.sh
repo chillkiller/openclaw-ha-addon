@@ -80,6 +80,7 @@ if jq -e 'has("harness") or has("ha_integration")' "$OPTIONS_FILE" >/dev/null 2>
       force_ipv4_dns: .logging_diag.force_ipv4_dns,
       mdns_mode: (.gateway_ext.mdns_mode // .logging_diag.mdns_mode // "minimal"),
       mdns_host_name: (.gateway_ext.mdns_host_name // .logging_diag.mdns_host_name // "openclaw"),
+      mdns_backend: .gateway_ext.mdns_backend,
       abort_on_upgrade_backup_failure: .safety_nets.abort_on_upgrade_backup_failure,
       upgrade_backup_keep: .safety_nets.upgrade_backup_keep,
       gateway_doctor_repair_max: .safety_nets.gateway_doctor_repair_max,
@@ -161,6 +162,18 @@ GW_ENV_VARS_JSON=$(jq -c '.gateway_env_vars // []' "$OPTIONS_FILE")
 # (flattened with `//` above).
 MDNS_MODE=$(jq -r '.mdns_mode // "minimal"' "$OPTIONS_FILE")
 MDNS_HOST_NAME=$(jq -r '.mdns_host_name // "openclaw"' "$OPTIONS_FILE")
+# v0.7.13.57: advertiser backend. `avahi` (default) publishes openclaw.local
+# via avahi-daemon restricted to the primary LAN interface, IPv4 only.
+# `bonjour` restores the pre-0.7.13.57 behaviour (OpenClaw's bundled ciao
+# advertiser on ALL interfaces, incl. docker bridges/IPv6 ULAs).
+MDNS_BACKEND=$(jq -r '.mdns_backend // "avahi"' "$OPTIONS_FILE")
+case "$MDNS_BACKEND" in
+  avahi|bonjour) ;;
+  *)
+    echo "WARN: Unknown mdns_backend '$MDNS_BACKEND' (expected avahi|bonjour). Using avahi."
+    MDNS_BACKEND="avahi"
+    ;;
+esac
 
 # Gateway logging
 GATEWAY_LOG_TO_CONSOLE=$(jq -r '.gateway_log_to_console // false' "$OPTIONS_FILE")
@@ -363,6 +376,178 @@ esac
 
 export NETWORK_MODE
 export ACCESS_MODE="$NETWORK_MODE"
+
+# ------------------------------------------------------------------------------
+# v0.7.13.57: nginx front door (watchdog-safe boot)
+#
+# The HA Supervisor probes this add-on via `watchdog: tcp://[HOST]:49200`, i.e.
+# the nginx Ingress listener. Before 0.7.13.57 nginx started LATE in the boot
+# (after TLS cert work, `openclaw --version`, D-Bus/Avahi, ttyd with up to 30 s
+# wait, skills/brew/npm sync), so on the first boot after an image update the
+# watchdog could fire before anything listened on 49200 and kill the
+# container. The listener is now bound as EARLY as possible: right after the
+# options are parsed, with an EMPTY gateway token and an "unknown" version.
+# The landing page is re-rendered in the background once token/version are
+# known (see render_landing and the post-onboard loop below).
+#
+# lan_https is the one exception: nginx terminates TLS itself there and needs
+# the server certificate, so that path keeps the previous (late) start.
+# nginx start failure stays non-fatal for the rest of the boot (as before).
+# ------------------------------------------------------------------------------
+start_nginx_front_door() {
+  # Start ingress reverse proxy (nginx). This provides the app UI inside HA.
+  # Token handling (audit comment fix): the token is injected server-side into
+  # the proxy Authorization header. The landing page additionally embeds it as a
+  # `#token=` fragment BY DESIGN (ControlUI in the HA sidebar via Ingress/IFrame
+  # needs it client-side); a URL fragment is never sent to any server.
+  NGINX_PID_FILE="/var/run/openclaw-nginx.pid"
+
+  # Clean up stale nginx process from previous run (e.g., after crash/unclean restart)
+  if [ -f "$NGINX_PID_FILE" ]; then
+    OLD_NGINX_PID=$(cat "$NGINX_PID_FILE" 2>/dev/null || echo "")
+    if [ -n "$OLD_NGINX_PID" ] && kill -0 "$OLD_NGINX_PID" 2>/dev/null; then
+      echo "Stopping previous nginx process (PID $OLD_NGINX_PID)..."
+      kill "$OLD_NGINX_PID" 2>/dev/null || true
+      sleep 1
+      kill -9 "$OLD_NGINX_PID" 2>/dev/null || true
+    fi
+    rm -f "$NGINX_PID_FILE"
+  fi
+  # Also kill any orphaned nginx workers that might hold the ingress port
+  if command -v pkill >/dev/null 2>&1; then
+    # Master is started as `nginx -g 'daemon off;'` (no -c flag); match that.
+    pkill -f "nginx.*daemon off" 2>/dev/null || true
+    sleep 1
+  fi
+  # Verify ingress port is actually free before proceeding (audit M1: the
+  # pattern used to be single-quoted, so ${INGRESS_PORT} never expanded and the
+  # check could never fire)
+  if command -v ss >/dev/null 2>&1 && ss -tlnp 2>/dev/null | grep -q ":${INGRESS_PORT} "; then
+    echo "WARN: Port ${INGRESS_PORT} still in use after cleanup; nginx may fail to start"
+  fi
+
+  # ------------------------------------------------------------------------------
+  # render_landing: (re-)render the nginx config + landing page HTML.
+  #
+  # Called once before nginx starts (token may be empty on first boot/pre-onboard)
+  # and again in the background after the gateway comes up so a freshly-generated
+  # token is immediately reflected in the "Open Gateway Web UI" button.
+  # nginx is sent SIGHUP to reload the updated config without restarting.
+  # ------------------------------------------------------------------------------
+  render_landing() {
+    local label="${1:-startup}"
+    # Read gateway token directly from openclaw.json (CLI redacts secrets v2026.2.22+)
+    local token
+    token="$(python3 -c "
+  import json, os
+  p = os.environ.get('OPENCLAW_CONFIG_PATH', '/config/.openclaw/openclaw.json')
+  print(json.load(open(p)).get('gateway',{}).get('auth',{}).get('token',''), end='')
+  " 2>/dev/null || true)"
+
+    local disk_total="" disk_used="" disk_avail="" disk_pct=""
+    if df -h /config >/dev/null 2>&1; then
+      disk_total=$(df -h /config | awk 'NR==2{print $2}')
+      disk_used=$(df -h /config  | awk 'NR==2{print $3}')
+      disk_avail=$(df -h /config | awk 'NR==2{print $4}')
+      disk_pct=$(df -h /config   | awk 'NR==2{print $5}')
+      if [ "$label" = "startup" ]; then
+        echo "INFO: Disk usage: ${disk_used}/${disk_total} (${disk_pct} used, ${disk_avail} free)"
+        local pct_num=${disk_pct//%/}
+        if [ "$pct_num" -ge 90 ] 2>/dev/null; then
+          echo "WARNING: Disk is ${disk_pct} full! App updates may fail. Run 'oc-cleanup' in the terminal."
+        elif [ "$pct_num" -ge 75 ] 2>/dev/null; then
+          echo "NOTICE: Disk is ${disk_pct} full. Consider running 'oc-cleanup' in the terminal."
+        fi
+      fi
+    fi
+
+    GW_PUBLIC_URL="$GW_PUBLIC_URL" GW_TOKEN="$token" TERMINAL_PORT="$TERMINAL_PORT" \
+      ENABLE_HTTPS_PROXY="$ENABLE_HTTPS_PROXY" HTTPS_PROXY_PORT="$HTTPS_PROXY_PORT" \
+      GATEWAY_INTERNAL_PORT="$GATEWAY_INTERNAL_PORT" ACCESS_MODE="$ACCESS_MODE" \
+      NETWORK_MODE="$NETWORK_MODE" GATEWAY_MODE="$GATEWAY_MODE" \
+      DISK_TOTAL="$disk_total" DISK_USED="$disk_used" DISK_AVAIL="$disk_avail" DISK_PCT="$disk_pct" \
+      NGINX_LOG_LEVEL="$NGINX_LOG_LEVEL" \
+      SHOW_WEBUI="${SHOW_WEBUI:-$ENABLE_WEBUI}" SHOW_TERMINAL="true" SHOW_DOCS="${SHOW_DOCS:-$ENABLE_DOCS}" \
+      OPENCLAW_VERSION="${OPENCLAW_VERSION:-unknown}" \
+      python3 /render_nginx.py
+
+    # v0.7.13.57: nginx now starts very early (before the token/version are
+    # known). Reload it whenever it is already running, so every later render
+    # (token, version, tab flags) reaches the listener without a restart.
+    local _nginx_running=false
+    local _nginx_reload_pid
+    _nginx_reload_pid="$(cat "${NGINX_PID_FILE:-/var/run/openclaw-nginx.pid}" 2>/dev/null || true)"
+    if [ -n "$_nginx_reload_pid" ] && kill -0 "$_nginx_reload_pid" 2>/dev/null; then
+      _nginx_running=true
+    fi
+    if [ "$label" != "startup" ] || [ "$_nginx_running" = true ]; then
+      # Signal nginx to reload config/landing HTML without dropping connections.
+      local nginx_pid
+      nginx_pid=$(cat "${NGINX_PID_FILE:-/var/run/openclaw-nginx.pid}" 2>/dev/null || true)
+      if [ -n "$nginx_pid" ] && kill -0 "$nginx_pid" 2>/dev/null; then
+        kill -HUP "$nginx_pid" 2>/dev/null || true
+        echo "INFO: Landing page re-rendered with gateway token (nginx reloaded)."
+      fi
+    fi
+  }
+
+  # Initial render (token may be absent if openclaw.json does not exist yet)
+  render_landing startup
+
+  echo "Starting ingress proxy (nginx) on :${INGRESS_PORT} ..."
+  nginx -g 'daemon off;' &
+  NGINX_PID=$!
+  sleep 1
+  if kill -0 "$NGINX_PID" 2>/dev/null; then
+    echo "$NGINX_PID" > "$NGINX_PID_FILE"
+    echo "nginx started with PID $NGINX_PID"
+  else
+    echo "WARN: nginx failed to start (PID $NGINX_PID exited); ingress UI may be unavailable"
+  fi
+  # v0.7.13.57: boot-timing proof. The Supervisor watchdog (tcp://[HOST]:49200)
+  # only sees this listener, so the next boot log must show how long it took
+  # from container start to a bound front door (HA UI: Settings -> Apps -> OpenClaw -> Log).
+  echo "INFO: nginx front door bound to :${INGRESS_PORT} after ${SECONDS}s of boot (pid ${NGINX_PID})"
+
+  # If the token was not available at startup (first boot / pre-onboard), schedule
+  # a background re-render so the "Open Gateway Web UI" button gets the real token
+  # once openclaw onboard writes openclaw.json (typically within 30-90 s).
+  (
+    # This subshell may poll for up to 2 minutes; it must not hold the
+    # startup lock (fd 9) — a gateway self-restart during onboarding would
+    # otherwise be blocked by flock, and a /proc-scan PID tracker could even
+    # mis-track this subshell as the daemon.
+    exec 9>&- || true
+    CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-/config/.openclaw/openclaw.json}"
+    for _i in $(seq 1 24); do
+      sleep 5
+      token=$(python3 -c "
+  import json, os
+  p='$CONFIG_PATH'
+  try:
+      print(json.load(open(p)).get('gateway',{}).get('auth',{}).get('token',''), end='')
+  except Exception:
+      pass
+  " 2>/dev/null || true)
+      if [ -n "$token" ]; then
+        render_landing post-onboard
+        break
+      fi
+    done
+  ) &
+}
+INGRESS_PORT=49200
+export INGRESS_PORT
+NGINX_FRONT_DOOR_STARTED="false"
+if [ "$ENABLE_HTTPS_PROXY" != "true" ]; then
+  start_nginx_front_door || echo "WARN: early nginx start failed; continuing boot (ingress UI may be unavailable)"
+  if [ -n "${NGINX_PID:-}" ] && kill -0 "$NGINX_PID" 2>/dev/null; then
+    NGINX_FRONT_DOOR_STARTED="true"
+  fi
+else
+  echo "INFO: lan_https: nginx starts later in the boot (server certificate required)"
+fi
+
 export GATEWAY_BIND
 export GATEWAY_AUTH_MODE
 export GATEWAY_TLS_ENABLED
@@ -397,12 +582,28 @@ fi
 # even though discovery.mdns.mode is set — that was the openclaw.local outage.
 # OPENCLAW_DISABLE_BONJOUR is also protected from gateway_env_vars overrides
 # (reserved OPENCLAW_* pattern), so run.sh's decision here is authoritative.
+MDNS_USE_AVAHI="false"
 if [ "$MDNS_MODE" = "off" ]; then
   export OPENCLAW_DISABLE_BONJOUR="true"
   echo "INFO: mDNS mode 'off' — native bonjour advertising explicitly disabled"
+elif [ "$MDNS_BACKEND" = "avahi" ]; then
+  # v0.7.13.57: avahi is THE advertiser; the bundled ciao responder stays off so
+  # the LAN never gets two competing answers for openclaw.local (ciao announces
+  # every host address incl. docker bridges/IPv6 ULAs, which breaks clients
+  # using Happy Eyeballs). If avahi-daemon is missing from the image (should
+  # not happen since 0.7.13.57), fall back to the bundled advertiser.
+  if [ -x /usr/sbin/avahi-daemon ] || command -v avahi-daemon >/dev/null 2>&1; then
+    MDNS_USE_AVAHI="true"
+    export OPENCLAW_DISABLE_BONJOUR="true"
+    echo "INFO: mDNS mode '$MDNS_MODE' via avahi — avahi-daemon advertises ${MDNS_HOSTNAME_CLEAN}.local; native bonjour advertising disabled"
+  else
+    MDNS_BACKEND="bonjour"
+    export OPENCLAW_DISABLE_BONJOUR="false"
+    echo "WARN: mdns_backend=avahi but avahi-daemon is not installed — falling back to the native bonjour advertiser"
+  fi
 else
   export OPENCLAW_DISABLE_BONJOUR="false"
-  echo "INFO: mDNS mode '$MDNS_MODE' — native bonjour advertising enabled (host networking: multicast reaches the LAN)"
+  echo "INFO: mDNS mode '$MDNS_MODE' via bonjour — native bonjour advertising enabled (host networking: multicast reaches the LAN)"
 fi
 
 # Reduce risk of secrets ending up in logs
@@ -547,7 +748,7 @@ is_reserved_gateway_env_var() {
     # (nginx/node-relay config rendering, port guards, cert SANs). Allowing
     # them via gateway_env_vars would invalidate the explicit validation
     # run.sh and render_nginx.py perform (nginx/node config injection vector).
-    GATEWAY_PORT|GATEWAY_INTERNAL_PORT|GATEWAY_MODE|GATEWAY_BIND|GATEWAY_AUTH_MODE|GATEWAY_REMOTE_URL|GATEWAY_TLS_ENABLED|GATEWAY_TLS_AUTO|GATEWAY_LOG_LEVEL|GATEWAY_TRUSTED_PROXIES|NETWORK_MODE|ACCESS_MODE|INGRESS_PORT|TERMINAL_PORT|HTTPS_PROXY_PORT|ENABLE_HTTPS_PROXY|CERTS_DIR|LAN_IP|GW_PUBLIC_URL|GW_TOKEN|NGINX_LOG_LEVEL|SHOW_WEBUI|SHOW_TERMINAL|SHOW_DOCS|TAILSCALE_MODE|GATEWAY_ADDITIONAL_ALLOWED_ORIGINS|MDNS_MODE|CONTROLUI_DISABLE_DEVICE_AUTH|ACPX_ENABLED|ENABLE_OPENAI_API|BLOCKED_HOSTNAMES|MCP_URLS|MCP_ENABLED|HA_OFFICIAL_MCP_URL|HA_OFFICIAL_MCP_ENABLED|TRACE_LOG_TO_CONSOLE|GATEWAY_LOG_TO_CONSOLE)
+    GATEWAY_PORT|GATEWAY_INTERNAL_PORT|GATEWAY_MODE|GATEWAY_BIND|GATEWAY_AUTH_MODE|GATEWAY_REMOTE_URL|GATEWAY_TLS_ENABLED|GATEWAY_TLS_AUTO|GATEWAY_LOG_LEVEL|GATEWAY_TRUSTED_PROXIES|NETWORK_MODE|ACCESS_MODE|INGRESS_PORT|TERMINAL_PORT|HTTPS_PROXY_PORT|ENABLE_HTTPS_PROXY|CERTS_DIR|LAN_IP|GW_PUBLIC_URL|GW_TOKEN|NGINX_LOG_LEVEL|SHOW_WEBUI|SHOW_TERMINAL|SHOW_DOCS|TAILSCALE_MODE|GATEWAY_ADDITIONAL_ALLOWED_ORIGINS|MDNS_MODE|MDNS_BACKEND|CONTROLUI_DISABLE_DEVICE_AUTH|ACPX_ENABLED|ENABLE_OPENAI_API|BLOCKED_HOSTNAMES|MCP_URLS|MCP_ENABLED|HA_OFFICIAL_MCP_URL|HA_OFFICIAL_MCP_ENABLED|TRACE_LOG_TO_CONSOLE|GATEWAY_LOG_TO_CONSOLE)
       return 0
       ;;
     *)
@@ -919,7 +1120,9 @@ EOF
 # ------------------------------------------------------------------------------
 GW_PID=""
 GW_RELAY_PID=""
-NGINX_PID=""
+# v0.7.13.57: nginx is already running at this point (early front-door start);
+# its PID must survive this reset so the shutdown trap stops it.
+NGINX_PID="${NGINX_PID:-}"
 TTYD_PID=""
 GW_AUTO_DOCTOR_LATCH="false"
 # Grace period after a (re)start: the port binds ~1 s later. Without it the
@@ -1510,6 +1713,12 @@ export SHOW_DOCS="$ENABLE_DOCS"
 # second whitespace-delimited field which is already the version.
 export OPENCLAW_VERSION="$(openclaw_exec_with_image_node openclaw --version 2>/dev/null | head -1 | awk '/^OpenClaw / { print $2; exit }' || echo 'unknown')"
 echo "INFO: OpenClaw version detected: ${OPENCLAW_VERSION}"
+# v0.7.13.57: the early front-door render runs before this point and therefore
+# stamps the landing page with OPENCLAW_VERSION=unknown. Re-render now so the
+# landing page shows the real version (no-op when nginx is not running).
+if declare -F render_landing >/dev/null 2>&1; then
+  render_landing version || echo "WARN: landing re-render after version detection failed; continuing"
+fi
 
 # -----------------------------------------------------------------------------
 # v0.7.13 (B1, TechArtDev 0.5.94 parity): pre-upgrade state backup.
@@ -2568,14 +2777,123 @@ else
   echo "D-Bus already running"
 fi
 
-if [ "$MDNS_MODE" != "off" ] && ! pgrep -x avahi-daemon >/dev/null 2>&1 && [ -x "$AVAHI_SYSTEM_BIN" ]; then
-  "$AVAHI_SYSTEM_BIN" --daemonize --no-drop-root &
-  AVAHI_PID=$!
-  echo "Avahi mDNS daemon started"
-elif [ "$MDNS_MODE" = "off" ]; then
+# ------------------------------------------------------------------------------
+# v0.7.13.57: avahi as THE mDNS advertiser (mdns_backend=avahi).
+#
+# Why: OpenClaw's bundled ciao responder (dist/advertiser-*.mjs) calls
+# getResponder({logger}) with NO interface/address selection, so it announces
+# openclaw.local with EVERY host address — including docker0/hassio bridge
+# IPv4 and the IPv6 ULA/GUA of host networking. LAN clients (Happy Eyeballs)
+# then often pick an unreachable address and "openclaw.local" fails. ciao
+# itself has the knobs (ResponderOptions: interface, excludeIpv6Only…) but
+# OpenClaw exposes no env/config for them, so the add-on advertises through
+# avahi-daemon instead:
+#   - /etc/avahi/avahi-daemon.conf: allow-interfaces = the interface holding
+#     the IPv4 default route (e.g. end0); IPv4 only (use-ipv6=no) so clients
+#     only ever receive the LAN IPv4 as the answer.
+#   - /etc/avahi/services/openclaw.service: _openclaw-gw._tcp on the gateway
+#     port with the TXT records ciao published (compatible with OpenClaw's own
+#     avahi-browse based discovery, see dist/bonjour-discovery-*.mjs).
+# Both files are generated on every start (port/hostname may change). With
+# mdns_mode=off nothing is written or started.
+# ------------------------------------------------------------------------------
+configure_avahi_mdns() {
+  local avahi_conf="/etc/avahi/avahi-daemon.conf"
+  local svc_dir="/etc/avahi/services"
+  local svc_file="$svc_dir/openclaw.service"
+  local lan_iface lan_ifaces
+  local gw_direct="0"
+
+  # Primary LAN interface: interface of the IPv4 default route.
+  lan_iface="$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')"
+  if [ -n "$lan_iface" ]; then
+    lan_ifaces="allow-interfaces=${lan_iface}"
+    echo "INFO: mDNS: Avahi restricted to primary LAN interface '${lan_iface}' (IPv4 only)"
+  else
+    # No default route (e.g. offline at boot): keep the docker bridges out of
+    # the advertisement instead of selecting a single interface.
+    lan_ifaces="deny-interfaces=docker0,hassio,homeassistant"
+    echo "WARN: mDNS: no IPv4 default route found — Avahi uses all interfaces except docker bridges"
+  fi
+
+  if ! mkdir -p "$svc_dir" 2>/dev/null; then
+    echo "WARN: mDNS: cannot create $svc_dir — Avahi service file not written"
+    return 0
+  fi
+
+  cat > "$avahi_conf" <<AVAHI_EOF
+# Generated by run.sh (OpenClaw HA add-on) on every start — do not edit.
+[server]
+host-name=${MDNS_HOSTNAME_CLEAN}
+domain-name=local
+use-ipv4=yes
+use-ipv6=no
+${lan_ifaces}
+ratelimit-interval-usec=1000000
+ratelimit-burst=1000
+[wide-area]
+enable-wide-area=no
+
+[publish]
+publish-addresses=yes
+publish-hinfo=no
+publish-workstation=no
+publish-aaaa-on-ipv4=no
+publish-a-on-ipv6=no
+
+[reflector]
+enable-reflector=no
+
+[rlimits]
+rlimit-core=0
+rlimit-data=4194304
+rlimit-fsize=0
+rlimit-nofile=768
+rlimit-stack=4194304
+AVAHI_EOF
+
+  # TXT records mirror the ciao advertiser (dist/advertiser-*.mjs): role,
+  # gatewayPort, lanHost, displayName, transport; gatewayDirectReachable=1
+  # when the gateway is reachable from the LAN (not behind HA Ingress only).
+  case "$NETWORK_MODE" in
+    lan_http|lan_https) gw_direct="1" ;;
+  esac
+  cat > "$svc_file" <<SERVICE_EOF
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Generated by run.sh (OpenClaw HA add-on) on every start — do not edit. -->
+<service-group>
+  <name>OpenClaw</name>
+  <service>
+    <type>_openclaw-gw._tcp</type>
+    <port>${GATEWAY_PORT}</port>
+    <txt-record>role=gateway</txt-record>
+    <txt-record>gatewayPort=${GATEWAY_PORT}</txt-record>
+    <txt-record>lanHost=${MDNS_HOSTNAME_CLEAN}.local</txt-record>
+    <txt-record>displayName=${MDNS_HOSTNAME_CLEAN}</txt-record>
+    <txt-record>gatewayDirectReachable=${gw_direct}</txt-record>
+    <txt-record>transport=gateway</txt-record>
+  </service>
+</service-group>
+SERVICE_EOF
+  echo "INFO: mDNS: Avahi advertises '${MDNS_HOSTNAME_CLEAN}.local' — _openclaw-gw._tcp port ${GATEWAY_PORT} (${svc_file})"
+}
+
+if [ "$MDNS_MODE" = "off" ]; then
   echo "INFO: mDNS disabled (mdns_mode=off), skipping Avahi start"
+elif [ "$MDNS_USE_AVAHI" != "true" ]; then
+  echo "INFO: mDNS via bonjour (mdns_backend=$MDNS_BACKEND), skipping Avahi start"
+elif ! [ -x "$AVAHI_SYSTEM_BIN" ]; then
+  echo "WARN: mDNS: avahi-daemon binary not found — Avahi not started (openclaw.local may not resolve)"
 else
-  echo "Avahi already running"
+  configure_avahi_mdns || echo "WARN: mDNS: Avahi configuration failed; starting Avahi with defaults"
+  if ! pgrep -x avahi-daemon >/dev/null 2>&1; then
+    "$AVAHI_SYSTEM_BIN" --daemonize --no-drop-root &
+    AVAHI_PID=$!
+    echo "Avahi mDNS daemon started"
+  else
+    echo "Avahi already running"
+  fi
 fi
 
 # Gateway log to console (Audit R4) — if enabled, tee gateway output to HA console
@@ -2740,130 +3058,12 @@ supervise_ttyd() {
 }
 ( supervise_ttyd ) &
 
-# Start ingress reverse proxy (nginx). This provides the app UI inside HA.
-# Token handling (audit comment fix): the token is injected server-side into
-# the proxy Authorization header. The landing page additionally embeds it as a
-# `#token=` fragment BY DESIGN (ControlUI in the HA sidebar via Ingress/IFrame
-# needs it client-side); a URL fragment is never sent to any server.
-NGINX_PID_FILE="/var/run/openclaw-nginx.pid"
 
-# Clean up stale nginx process from previous run (e.g., after crash/unclean restart)
-if [ -f "$NGINX_PID_FILE" ]; then
-  OLD_NGINX_PID=$(cat "$NGINX_PID_FILE" 2>/dev/null || echo "")
-  if [ -n "$OLD_NGINX_PID" ] && kill -0 "$OLD_NGINX_PID" 2>/dev/null; then
-    echo "Stopping previous nginx process (PID $OLD_NGINX_PID)..."
-    kill "$OLD_NGINX_PID" 2>/dev/null || true
-    sleep 1
-    kill -9 "$OLD_NGINX_PID" 2>/dev/null || true
-  fi
-  rm -f "$NGINX_PID_FILE"
+# lan_https path: nginx starts here (server certificate rendered above).
+if [ "$NGINX_FRONT_DOOR_STARTED" != "true" ]; then
+  echo "Starting ingress proxy (nginx) on :${INGRESS_PORT} ..."
+  start_nginx_front_door || echo "WARN: late nginx start failed; ingress UI may be unavailable"
 fi
-# Also kill any orphaned nginx workers that might hold the ingress port
-if command -v pkill >/dev/null 2>&1; then
-  pkill -f "nginx.*-c /etc/nginx/nginx.conf" 2>/dev/null || true
-  sleep 1
-fi
-# Verify ingress port is actually free before proceeding (audit M1: the
-# pattern used to be single-quoted, so ${INGRESS_PORT} never expanded and the
-# check could never fire)
-if command -v ss >/dev/null 2>&1 && ss -tlnp 2>/dev/null | grep -q ":${INGRESS_PORT} "; then
-  echo "WARN: Port ${INGRESS_PORT} still in use after cleanup; nginx may fail to start"
-fi
-
-# ------------------------------------------------------------------------------
-# render_landing: (re-)render the nginx config + landing page HTML.
-#
-# Called once before nginx starts (token may be empty on first boot/pre-onboard)
-# and again in the background after the gateway comes up so a freshly-generated
-# token is immediately reflected in the "Open Gateway Web UI" button.
-# nginx is sent SIGHUP to reload the updated config without restarting.
-# ------------------------------------------------------------------------------
-render_landing() {
-  local label="${1:-startup}"
-  # Read gateway token directly from openclaw.json (CLI redacts secrets v2026.2.22+)
-  local token
-  token="$(python3 -c "
-import json, os
-p = os.environ.get('OPENCLAW_CONFIG_PATH', '/config/.openclaw/openclaw.json')
-print(json.load(open(p)).get('gateway',{}).get('auth',{}).get('token',''), end='')
-" 2>/dev/null || true)"
-
-  local disk_total="" disk_used="" disk_avail="" disk_pct=""
-  if df -h /config >/dev/null 2>&1; then
-    disk_total=$(df -h /config | awk 'NR==2{print $2}')
-    disk_used=$(df -h /config  | awk 'NR==2{print $3}')
-    disk_avail=$(df -h /config | awk 'NR==2{print $4}')
-    disk_pct=$(df -h /config   | awk 'NR==2{print $5}')
-    if [ "$label" = "startup" ]; then
-      echo "INFO: Disk usage: ${disk_used}/${disk_total} (${disk_pct} used, ${disk_avail} free)"
-      local pct_num=${disk_pct//%/}
-      if [ "$pct_num" -ge 90 ] 2>/dev/null; then
-        echo "WARNING: Disk is ${disk_pct} full! App updates may fail. Run 'oc-cleanup' in the terminal."
-      elif [ "$pct_num" -ge 75 ] 2>/dev/null; then
-        echo "NOTICE: Disk is ${disk_pct} full. Consider running 'oc-cleanup' in the terminal."
-      fi
-    fi
-  fi
-
-  GW_PUBLIC_URL="$GW_PUBLIC_URL" GW_TOKEN="$token" TERMINAL_PORT="$TERMINAL_PORT" \
-    ENABLE_HTTPS_PROXY="$ENABLE_HTTPS_PROXY" HTTPS_PROXY_PORT="$HTTPS_PROXY_PORT" \
-    GATEWAY_INTERNAL_PORT="$GATEWAY_INTERNAL_PORT" ACCESS_MODE="$ACCESS_MODE" \
-    NETWORK_MODE="$NETWORK_MODE" GATEWAY_MODE="$GATEWAY_MODE" \
-    DISK_TOTAL="$disk_total" DISK_USED="$disk_used" DISK_AVAIL="$disk_avail" DISK_PCT="$disk_pct" \
-    NGINX_LOG_LEVEL="$NGINX_LOG_LEVEL" \
-    python3 /render_nginx.py
-
-  if [ "$label" != "startup" ]; then
-    # Signal nginx to reload config/landing HTML without dropping connections.
-    local nginx_pid
-    nginx_pid=$(cat "${NGINX_PID_FILE:-/var/run/openclaw-nginx.pid}" 2>/dev/null || true)
-    if [ -n "$nginx_pid" ] && kill -0 "$nginx_pid" 2>/dev/null; then
-      kill -HUP "$nginx_pid" 2>/dev/null || true
-      echo "INFO: Landing page re-rendered with gateway token (nginx reloaded)."
-    fi
-  fi
-}
-
-# Initial render (token may be absent if openclaw.json does not exist yet)
-render_landing startup
-
-echo "Starting ingress proxy (nginx) on :${INGRESS_PORT} ..."
-nginx -g 'daemon off;' &
-NGINX_PID=$!
-sleep 1
-if kill -0 "$NGINX_PID" 2>/dev/null; then
-  echo "$NGINX_PID" > "$NGINX_PID_FILE"
-  echo "nginx started with PID $NGINX_PID"
-else
-  echo "WARN: nginx failed to start (PID $NGINX_PID exited); ingress UI may be unavailable"
-fi
-
-# If the token was not available at startup (first boot / pre-onboard), schedule
-# a background re-render so the "Open Gateway Web UI" button gets the real token
-# once openclaw onboard writes openclaw.json (typically within 30-90 s).
-(
-  # This subshell may poll for up to 2 minutes; it must not hold the
-  # startup lock (fd 9) — a gateway self-restart during onboarding would
-  # otherwise be blocked by flock, and a /proc-scan PID tracker could even
-  # mis-track this subshell as the daemon.
-  exec 9>&- || true
-  CONFIG_PATH="${OPENCLAW_CONFIG_PATH:-/config/.openclaw/openclaw.json}"
-  for _i in $(seq 1 24); do
-    sleep 5
-    token=$(python3 -c "
-import json, os
-p='$CONFIG_PATH'
-try:
-    print(json.load(open(p)).get('gateway',{}).get('auth',{}).get('token',''), end='')
-except Exception:
-    pass
-" 2>/dev/null || true)
-    if [ -n "$token" ]; then
-      render_landing post-onboard
-      break
-    fi
-  done
-) &
 
 # v0.7.12.1: start the OpenClaw runtime only after nginx and the terminal are
 # serving, so the Ingress UI is available during (slow) gateway startup.

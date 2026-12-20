@@ -20,6 +20,17 @@ OpenClaw 2026.12.15 → 2026.12.16. Highlights:
 - Not included: Knowledge prompt-budget fix (upstream #228056, merged after this release) — expected in the next stable.
 - unicode-guard re-verified against the 2026.12.16 dist (0 remnants / 18,441 files); ciao stays 1.3.12; ciao-mdns-guard applies cleanly. Pin gate: see gate output at tag time.
 - No breaking changes; ACP adapter pins unchanged (acpx 2026.12.16 → same deps as 2026.12.15).
+- Boot: the Ingress listener (nginx, port 49200) now starts right after the app options are read — before certificate handling,
+  `openclaw --version`, D-Bus/Avahi, the terminal and the gateway — so the Supervisor watchdog (`tcp://[HOST]:49200`) sees a
+  listening port within seconds, including on the first boot after an image update (previously the container could be killed there).
+  The landing page is rendered without the gateway token first and re-rendered in the background once token and version are known.
+  `lan_https` keeps the previous start point (nginx needs the server certificate there). Boot log marker:
+  `INFO: nginx front door bound to :49200 after Ns of boot`.
+- mDNS: new option `gateway_ext.mdns_backend` (`avahi`, default | `bonjour`). With `avahi`, `avahi-daemon` advertises
+  `<mdns_host_name>.local` and `_openclaw-gw._tcp` on the primary LAN interface (IPv4 default route) with IPv4 only; OpenClaw's
+  bundled ciao advertiser is disabled in this mode (it published every host address incl. Docker bridges/IPv6, which made
+  `openclaw.local` unreliable for LAN clients). `bonjour` restores the previous behaviour; `mdns_mode: off` still disables everything.
+  Image: `avahi-daemon` + `avahi-utils` added to the apt package list. If the binary is missing, the app falls back to `bonjour` with a warning.
 
 ## [0.7.13.56] - 2026-12-19
 

@@ -369,6 +369,7 @@ Top-level knobs (not inside a section): `timezone`, `network_mode`,
 | `gateway_trusted_proxies` | string | _(empty)_ | Comma-separated trusted proxy IP/CIDR list used with `network_mode: reverse_proxy`. Independently of this, the app always ensures the loopback pair (`127.0.0.1`, `::1`) and the Home Assistant supervisor range (`172.30.32.0/23`) are present, because the bundled nginx ingress is the proxy in front of the gateway and must be attributable (otherwise every gateway-authenticated route answers `403 proxy_attribution_required` once forwarding headers are present). Operator entries are preserved, never removed. |
 | `mdns_mode` | `off` / `minimal` / `full` | `minimal` | mDNS/Bonjour advertisement for the gateway. When enabled, the mDNS hostname is always also bound to the TLS certificate (DNS SAN, valid for IPv4 and IPv6, plus stable global IPv6 addresses as IP SANs) and added to `gateway.controlUi.allowedOrigins` as `https://<host>.local:<port>`. Set to `off` to disable advertisement entirely. |
 | `mdns_host_name` | string | `openclaw` | Hostname to advertise (without `.local`) and to bind certificate and allowed origins to. Example: `openclaw` → reachable as `https://openclaw.local:18789`. |
+| `mdns_backend` | `avahi` / `bonjour` | `avahi` | **v0.7.13.57.** Which advertiser publishes `<mdns_host_name>.local`. `avahi`: avahi-daemon advertises the host and the `_openclaw-gw._tcp` service on the interface holding the IPv4 default route only, IPv4 only — LAN clients receive exactly one usable answer. `bonjour`: the previous behaviour (OpenClaw's bundled ciao advertiser on all interfaces, incl. Docker bridges and IPv6). Ignored when `mdns_mode` is `off`. |
 | `gateway_additional_allowed_origins` | string | _(empty)_ | Comma-separated additional origins merged into `gateway.controlUi.allowedOrigins` in `lan_https` mode (example: `https://ha.example.com:8443,capacitor://localhost`). |
 | `controlui_disable_device_auth` | bool | `true` | Controls `gateway.controlUi.dangerouslyDisableDeviceAuth` in `lan_https` mode. **ON (recommended):** skip per-device pairing approval, avoid error 1008 on LAN HTTPS, token auth still required. **OFF:** enforce per-device pairing prompts (stricter, but more friction). |
 | `gateway_env_vars` | list of `{name, value}` | `[]` | Environment variables exported to the gateway process at startup. UI format: list entries with `name` and `value` (example: `name=OPENAI_API_KEY`, `value=sk-...`). Limits: max 50 vars, key length 255, value length 10000. Reserved runtime keys are blocked (for example `PATH`, `HOME`, `NODE_OPTIONS`, `NODE_PATH`, `OPENCLAW_*`, proxy vars). Legacy string/object formats are still accepted for backward compatibility. |
@@ -428,6 +429,7 @@ Top-level knobs (not inside a section): `timezone`, `network_mode`,
 |---|---|---|---|
 | `mdns_mode` | `off` / `minimal` / `full` | `minimal` | **Moved to the Gateway / Network section above** (the legacy keys under `logging_diag` still work but are ignored when the `gateway_ext` values are set). |
 | `mdns_host_name` | string | `openclaw` | **Moved to the Gateway / Network section above.** |
+| `mdns_backend` | `avahi` / `bonjour` | `avahi` | New in v0.7.13.57 — see the Gateway / Network section above. |
 
 ### Harness group (coding backends, v0.7.13.30 — renamed & re-grouped)
 
@@ -491,6 +493,17 @@ This is the most common setup — accessing the Gateway Web UI from a browser on
 4. Restart the app
 
 **Security note**: Always use HTTPS for Control UI access. The `lan_https` mode handles this automatically; for reverse proxy setups, ensure your proxy terminates TLS.
+
+#### Using `openclaw.local` (mDNS)
+
+When `mdns_mode` is not `off`, the app advertises itself on the LAN as `<mdns_host_name>.local` (default `openclaw.local`).
+Clients with a built-in mDNS resolver (Windows 10+, macOS, iOS, Android, most Linux desktops) can then use `https://openclaw.local:18789`
+in `lan_https`/`lan_http` mode without knowing the IP address.
+
+**Since v0.7.13.57** the advertisement is published by `avahi-daemon` (`mdns_backend: avahi`) and limited to the primary LAN interface
+with IPv4 addresses only. Earlier releases advertised through OpenClaw's bundled Bonjour responder, which published every address of the
+host (Docker bridge networks and IPv6 addresses included); clients that picked one of those addresses got "not found" or a timeout.
+See [Troubleshooting: `openclaw.local` does not resolve](#openclawlocal-does-not-resolve-or-connect).
 
 ### 6b. Remote Gateway Mode
 
@@ -1068,6 +1081,11 @@ Home Assistant checks for app updates automatically. When an update is available
 - The OpenClaw binary is updated to the version in the new image
 - Bundled skills stay package-local; managed skills in `/config/.openclaw/skills`
   are operator-owned and keep precedence over bundled skills
+- **Since v0.7.13.57:** the Ingress listener (nginx on port 49200) is bound right after the app options are
+  read, before certificate handling, terminal start and gateway boot. The Supervisor watchdog (`tcp://[HOST]:49200`)
+  therefore sees a listening port within the first seconds, including on the first boot after an update. The app log
+  shows the moment as `INFO: nginx front door bound to :49200 after Ns of boot`. The gateway token is added to the landing
+  page afterwards by a background re-render (no restart).
 
 **A normal upgrade from an earlier release needs no manual doctor run.** Before the
 gateway starts, the app checks for the retired `agents.defaults.heartbeat`
@@ -1169,6 +1187,48 @@ Then restart the app. It will re-bootstrap a fresh configuration.
 ### How to read app logs
 
 Go to **Settings → Apps → OpenClaw Assistant → Log** tab. Logs show startup messages, errors, and service status.
+
+### App is killed on the first start after an update (watchdog)
+
+The Supervisor checks the app through `tcp://[HOST]:49200` (the Ingress listener, nginx). Before v0.7.13.57 nginx was started late in the
+boot sequence; on the first boot after an image update (cold caches, certificate generation, version detection, terminal start) the
+check could run before the port was listening, and the Supervisor restarted the app. Since v0.7.13.57 the listener is bound right
+after the app options are read. The app log proves it with `INFO: nginx front door bound to :49200 after Ns of boot`.
+If that line is missing or nginx reports a start failure, check the lines above it in the log.
+
+### `openclaw.local` does not resolve or connect
+
+**Symptom (before v0.7.13.57):** `ping openclaw.local`, `https://openclaw.local:18789` or a browser tab work only sometimes, from some
+devices, or not at all, while the IP address (for example `192.168.178.68`) works.
+
+**Cause:** the app runs in host network mode, so the host has several addresses beyond the LAN interface: the Docker bridge
+networks and IPv6 addresses. OpenClaw's built-in Bonjour responder published all of them for `openclaw.local`. Clients that
+prefer IPv6 or pick a bridge address could not reach the app.
+
+**What changed in v0.7.13.57:** with the default `mdns_backend: avahi`, `avahi-daemon` publishes `openclaw.local` on the interface
+that holds the IPv4 default route only, with the IPv4 address only. OpenClaw's built-in advertiser is switched off in this mode so the
+LAN never receives two different answers. Set `mdns_backend: bonjour` to return to the previous behaviour.
+
+**Verify from a device in your LAN:**
+
+- `ping openclaw.local` — must answer with the LAN IPv4 address of the host.
+- `https://openclaw.local:18789` in a browser (needs `network_mode: lan_https` or `lan_http`).
+- Windows: `ping openclaw.local`; macOS: `dns-sd -B _openclaw-gw._tcp local` or `dns-sd -G v4 openclaw.local.`; Linux with Avahi: `avahi-browse -rt _openclaw-gw._tcp`.
+
+**Verify in the app terminal (or app log):**
+
+```bash
+avahi-browse -rt _openclaw-gw._tcp        # one entry: OpenClaw, IPv4 address, port 18789
+avahi-resolve -n -4 openclaw.local        # openclaw.local 192.168.x.y
+cat /etc/avahi/avahi-daemon.conf          # allow-interfaces=<LAN interface>, use-ipv6=no
+```
+
+The app log contains `INFO: mDNS: Avahi restricted to primary LAN interface ...`, `INFO: mDNS: Avahi advertises ...` and
+`Avahi mDNS daemon started`. If you see `WARN: mdns_backend=avahi but avahi-daemon is not installed`, the image was built without
+Avahi and the app fell back to the built-in advertiser.
+
+**Notes:** devices without an mDNS resolver (some corporate Windows clients, DNS-only setups) cannot resolve `.local` names —
+use the IP address there. IPv6-only clients no longer receive an IPv6 answer; clients that need IPv6 must use the IP address.
 
 ### Port 49200 conflict (app page won't load)
 

@@ -234,6 +234,12 @@ options:
     mdns_mode: minimal
     # Hostname to advertise and to bind cert/origins to (without .local)
     mdns_host_name: "openclaw"
+    # mDNS advertiser backend (v0.7.13.57)
+    # avahi: avahi-daemon advertises <mdns_host_name>.local on the primary LAN
+    #        interface only and IPv4 only (default; reliable openclaw.local)
+    # bonjour: OpenClaw's bundled ciao advertiser on ALL interfaces (pre-0.7.13.57
+    #          behaviour; roll-back path, advertises docker bridges/IPv6 too)
+    mdns_backend: "avahi"
 
   logging_diag:
     # Gateway log output: mirror gateway stdout/stderr to HA app log window
@@ -343,6 +349,7 @@ schema:
     gateway_additional_allowed_origins: str?
     mdns_mode: list(off|minimal|full)?
     mdns_host_name: match(^[a-zA-Z0-9-]{1,63}$)?
+    mdns_backend: list(avahi|bonjour)?
   logging_diag:
     gateway_log_to_console: bool?
     gateway_log_level: list(off|info|debug)?
