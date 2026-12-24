@@ -234,10 +234,10 @@ options:
     mdns_mode: minimal
     # Hostname to advertise and to bind cert/origins to (without .local)
     mdns_host_name: "openclaw"
-    # mDNS advertiser backend (v0.7.13.58)
+    # mDNS advertiser backend (v0.7.13.57)
     # avahi: avahi-daemon advertises <mdns_host_name>.local on the primary LAN
     #        interface only and IPv4 only (default; reliable openclaw.local)
-    # bonjour: OpenClaw's bundled ciao advertiser on ALL interfaces (pre-0.7.13.58
+    # bonjour: OpenClaw's bundled ciao advertiser on ALL interfaces (pre-0.7.13.57
     #          behaviour; roll-back path, advertises docker bridges/IPv6 too)
     mdns_backend: "avahi"
 
