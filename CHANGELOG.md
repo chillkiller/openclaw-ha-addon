@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Each entry summarizes user-visible changes. Full engineering notes:
 [openclaw_ha_addon/CHANGELOG.md](openclaw_ha_addon/CHANGELOG.md).
 
+## [0.7.13.58] - 2026-12-24
+
+OpenClaw 2026.12.16 → 2026.12.19 (three upstream releases: 12.17, 12.18, 12.19). Highlights relevant here: **the Knowledge prompt-budget fix (upstream #228056) shipped in 2026.12.18** — the gateway no longer stalls the Knowledge index behind the 1s chat-turn budget (this was the `before_prompt_build … project memory budget exhausted` error seen in our logs after 2026.12.15); memory/search robustness (forget-session no longer eats following paragraphs, short-word and CJK search, faster Active Memory on large SQLite); scheduler hardening (invalid cron settings rejected, no duplicate failure alerts, safer run-once); automation "review" suggestions; OpenAI/Claude/Gemini model updates (Opus 5.6 / Sonnet 5.6 shortcuts). unicode-guard re-verified against the 2026.12.19 dist (0 remnants / 18,859 files); ciao stays 1.3.12. Add-on internals: avahi mDNS backend (0.7.13.57) unchanged.
+
 ## [0.7.13.57] - 2026-12-20
 
 OpenClaw 2026.12.15 → 2026.12.16. Highlights relevant here: scheduled-task reliability (auto-retry skipped after possibly-changed runs, false failure alerts eliminated, resumed sessions regain skill tools), Gateway recognizes finished work after a restart (no spurious re-prompts), long-chat request/tool-result matching across compaction, Linux/container gateway memory-limit handling, smaller npm footprint. The Knowledge prompt-budget fix (upstream #228056) is NOT in this release and is expected in the next stable. unicode-guard re-verified against the 2026.12.16 dist (0 remnants / 18,441 files); ciao stays 1.3.12. Qwen Code 0.30.8 and Factory Droid 1.38.0 were picked up at build time after the gate flagged them.

@@ -85,9 +85,9 @@ class PinFreshnessTests(unittest.TestCase):
 
     def test_image_tool_behind_latest_only_warns_by_default(self):
         pins = [freshness.PackagePin("mcporter", "0.16.9", freshness.IMAGE_FAMILY)]
-        result, output, _ = self.check(pins, latest={"mcporter": "0.18.0"})
+        result, output, _ = self.check(pins, latest={"mcporter": "0.20.1"})
         self.assertEqual(result, freshness.EXIT_OK)
-        self.assertIn("mcporter | pin=0.16.9 | latest=0.18.0 | WARN", output)
+        self.assertIn("mcporter | pin=0.16.9 | latest=0.20.1 | WARN", output)
 
     def test_strict_fails_on_image_tool_drift(self):
         pins = [freshness.PackagePin("pnpm", "12.17.0", freshness.IMAGE_FAMILY)]
@@ -101,7 +101,7 @@ class PinFreshnessTests(unittest.TestCase):
 
     def test_all_current_passes(self):
         pins = [
-            freshness.PackagePin("openclaw", "2026.12.16", freshness.RUNTIME_FAMILY),
+            freshness.PackagePin("openclaw", "2026.12.19", freshness.RUNTIME_FAMILY),
             freshness.PackagePin("opencode-ai", "1.19.6", freshness.HARNESS_FAMILY),
         ]
         result, output, error = self.check(pins)
@@ -136,14 +136,14 @@ class PinFreshnessTests(unittest.TestCase):
         self.assertEqual(
             actual,
             {
-                "@openclaw/acpx": "2026.12.16",
+                "@openclaw/acpx": "2026.12.19",
                 "opencode-ai": "1.19.6",
                 "@mariozechner/pi-coding-agent": "0.73.1",
                 "@github/copilot": "1.0.129",
-                "@kilocode/cli": "7.10.0",
-                "@qwen-code/qwen-code": "0.30.8",
+                "@kilocode/cli": "7.11.3",
+                "@qwen-code/qwen-code": "0.31.0",
                 "@google/gemini-cli": "0.74.1",
-                "@factory/cli": "1.38.0",
+                "@factory/cli": "1.41.0",
                 "@iflow-ai/iflow-cli": "0.5.19",
             },
         )
@@ -185,7 +185,7 @@ class PinFreshnessTests(unittest.TestCase):
         runtime = freshness.extract_runtime_pin()
         self.assertEqual(
             runtime,
-            freshness.PackagePin("openclaw", "2026.12.16", freshness.RUNTIME_FAMILY),
+            freshness.PackagePin("openclaw", "2026.12.19", freshness.RUNTIME_FAMILY),
         )
         self.assertEqual(
             freshness.load_pins(adapter_lookup=lambda _v, _t: {})[0],
@@ -197,8 +197,8 @@ class PinFreshnessTests(unittest.TestCase):
         self.assertEqual(
             {pin.package: pin.pin for pin in pins},
             {
-                "node-llama-cpp": "3.22.4",
-                "mcporter": "0.18.0",
+                "node-llama-cpp": "3.22.5",
+                "mcporter": "0.20.1",
                 "pnpm": "12.30.1",
             },
         )
@@ -264,7 +264,7 @@ class PinFreshnessTests(unittest.TestCase):
         source = """\
 RUN npm install -g openclaw@2026.11.6 \\
     && npm install -g node-llama-cpp@3.22.3 \\
-    && npm install -g mcporter@0.18.0 \\
+    && npm install -g mcporter@0.20.1 \\
     && npm install -g pnpm@12.21.0 \\
     && npm install -g example-tool@2.0.0
 """

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
+## [0.7.13.58] - 2026-12-24
+
+OpenClaw 2026.12.16 → 2026.12.19 (2026.12.17, 2026.12.18, 2026.12.19). Highlights:
+
+- **Knowledge prompt-budget fix is in** (upstream #228056, released in 2026.12.18): the gateway no longer leaves the Knowledge index starved behind the 1 s before_prompt_build budget. Directly addresses the `before_prompt_build handler from knowledge failed: project memory budget exhausted (1000ms)` errors observed 2026-12-19/20.
+- Memory/search: forget-session no longer deletes the paragraph after a session entry; short-word and Chinese/Japanese search fixed; search after an interrupted import matches again; Active Memory replies are faster on large SQLite stores.
+- Scheduler/cron: invalid job definitions rejected up front; fewer false failure alerts; safer run-once jobs; webhook error routing fixed.
+- Models/UX: Opus 5.6 / Sonnet 5.6 shortcuts, GPT-6.2 Cyber (OpenAI Daybreak Red) and Gemini 4 family availability (provider-gated), automation reviews with opt-in suggestions.
+- Gateway robustness: fewer OOM paths on huge histories; smoother updates (managed Gateway reuses patched Node).
+- unicode-guard re-verified against the 2026.12.19 dist (0 remnants / 18,859 files); ciao stays 1.3.12 (ciao-mdns-guard applies cleanly; the 1.4.x ciao line is NOT what we pin); ciao-mdns-guard unchanged.
+- Pins: Qwen Code 0.31.0, Kilo 7.11.3, Factory Droid 1.41.0, node-llama-cpp 3.22.5, mcporter 0.20.1; OpenClaw + acpx 2026.12.19. crawl4ai stays 0.9.6.
+- Pin gate: exit 0. Tests: 262 OK.
+
 ## [0.7.13.57] - 2026-12-20
 
 OpenClaw 2026.12.15 → 2026.12.16. Highlights:
