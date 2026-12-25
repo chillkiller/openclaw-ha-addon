@@ -9,6 +9,8 @@ For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
 ## [0.7.13.59] - 2026-12-25
 
+**Fix: container healthcheck no longer waits for the gateway.** The Docker HEALTHCHECK now probes only the Ingress front door (`http://localhost:49200/api/health`). Previously it additionally required the OpenClaw gateway `/healthz`; during the post-update image-activation/`doctor --fix` window (can take ~30 min) the gateway is down while nginx serves fine, Docker marked the container unhealthy, and the Supervisor SIGTERMed the add-on mid-repair (observed 2026-12-25, exit 143, repair restarted from scratch). The gateway is supervised by run.sh (restart with backoff + automatic doctor repair), so no Supervisor signal is needed for it.
+
 OpenClaw 2026.12.19 → 2026.12.21 (2026.12.20, 2026.12.21). Highlights:
 
 - **Dreaming is retired upstream** (2026.12.21): the automatic sweep/diary/promotion and its cron schedule are removed on upgrade, even with read-only/symlinked configs. Existing notes and DREAMS.md files are untouched. No config migration required on our side (the `dreaming` block stays but becomes inert).

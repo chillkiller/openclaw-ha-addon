@@ -448,36 +448,19 @@ RUN chmod +x /run.sh /oc_config_helper.py /oc_acpx_helper.py /render_nginx.py \
 RUN mkdir -p /config/.local/lib/python3.11/site-packages
 ENV PYTHONPATH=/config/.local/lib/python3.11/site-packages
 
-# Health check for Home Assistant Supervisor Watchdog
-# 420s start-period + 4 retries (v0.7.12.7): Homebrew sync, skill copy, and gateway
-# init take >4 min on a Raspberry Pi. Evidence — supervisor log 2026-10-07 19:41:39:
-# "Watchdog found app OpenClaw Assistant is unhealthy, restarting..." followed by a
-# docker kill (exit 137) on a CLEAN boot: the old 120s window expired while the gateway
-# was still initializing, before /startupz could answer. Docker start-period semantics:
-# failures during the grace window do not count toward retries, so slow-but-clean boots
-# no longer trip the watchdog; real hangs are still caught fast afterwards (4 consecutive
-# failed probes at a 30s interval).
-# /api/health proves nginx is up; the gateway probe proves the OpenClaw gateway is ready for traffic.
-# The gateway routes by Host header. wget --spider sends HTTP/1.0 without a Host header, which the
-# gateway does not match, so the probe sends an explicit Host header.
-# The gateway exposes /healthz. /startupz no longer exists in current gateway builds and answered
-# 404 on every probe, which marked a healthy container unhealthy on every check.
-# The gateway port is read at check time from the persisted config so it works across
-# ingress_only / lan_http / lan_https internal port differences.
-# TLS (audit 2026-10-09): in tailnet_serve/tailnet_funnel modes the gateway
-# serves HTTPS on GW_PORT, so the plain-HTTP probe failed on every check and
-# put a healthy container into the Supervisor restart loop. Read
-# gateway.tls.enabled and probe accordingly.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=420s --retries=4 \
-  CMD sh -c 'CONF=/config/.openclaw/openclaw.json; \
-    GW_PORT=$(jq -r ".gateway.port // 18789" "$CONF" 2>/dev/null || echo 18789); \
-    TLS=$(jq -r ".gateway.tls.enabled // false" "$CONF" 2>/dev/null || echo false); \
-    wget --no-verbose --tries=1 --spider http://localhost:49200/api/health || exit 1; \
-    if [ "$TLS" = "true" ]; then \
-      wget --no-verbose --tries=1 --spider --no-check-certificate --header="Host: localhost" https://127.0.0.1:${GW_PORT}/healthz; \
-    else \
-      wget --no-verbose --tries=1 --spider --header="Host: localhost" http://127.0.0.1:${GW_PORT}/healthz; \
-    fi'
+# Health check for the Home Assistant Supervisor Watchdog.
+# 0.7.13.59: probe ONLY the Ingress front door (nginx on 49200, /api/health).
+# Why not the gateway: image activation / `openclaw doctor --fix` can run for
+# 15-30 min after a version bump; during that window the gateway is down while
+# the container is otherwise fully usable (Ingress UI, terminal). The previous
+# probe of gateway /healthz failed for that whole window, Docker marked the
+# container unhealthy once start-period expired, and the Supervisor SIGTERMed
+# the app mid-doctor on 2026-12-25 (exit 143) - the repair had to start over.
+# The gateway is supervised by run.sh (restart with exponential backoff +
+# automatic doctor repair), so container health only needs to prove the front
+# door serves; a dead gateway is recovered internally without the Supervisor.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=4 \
+  CMD wget --no-verbose --tries=1 --spider http://localhost:49200/api/health || exit 1
 
 ENTRYPOINT [ "/usr/bin/tini", "-g", "--" ]
 CMD [ "/run.sh" ]

@@ -60,10 +60,15 @@ class NginxFrontDoor(unittest.TestCase):
         self.assertIn('SHOW_WEBUI="${SHOW_WEBUI:-$ENABLE_WEBUI}" SHOW_TERMINAL="true" SHOW_DOCS="${SHOW_DOCS:-$ENABLE_DOCS}"', RUN_SH)
         self.assertIn('if [ "$label" != "startup" ] || [ "$_nginx_running" = true ]; then', RUN_SH)
 
-    def test_watchdog_and_healthcheck_untouched(self):
-        # Supervisor watchdog: tcp://[HOST]:49200 ; Docker healthcheck on /api/health
-        self.assertIn("HEALTHCHECK --interval=30s --timeout=10s --start-period=420s --retries=4", DOCKERFILE)
-        self.assertIn("http://localhost:49200/api/health || exit 1", DOCKERFILE)
+    def test_healthcheck_probes_front_door_only(self):
+        # 0.7.13.59: the HEALTHCHECK must prove the nginx front door only.
+        # The gateway is supervised by run.sh (restart+doctor), and a long
+        # image-activation/doctor window used to mark the container unhealthy,
+        # at which point the Supervisor SIGTERMed it mid-doctor (2026-12-25).
+        self.assertIn("HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=4", DOCKERFILE)
+        self.assertIn("wget --no-verbose --tries=1 --spider http://localhost:49200/api/health || exit 1", DOCKERFILE)
+        self.assertNotIn("18790/healthz", DOCKERFILE)
+        self.assertNotIn("${GW_PORT}/healthz", DOCKERFILE)
 
 
 class MdnsBackend(unittest.TestCase):

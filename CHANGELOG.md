@@ -10,6 +10,8 @@ Each entry summarizes user-visible changes. Full engineering notes:
 
 ## [0.7.13.59] - 2026-12-25
 
+**Fix:** Docker HEALTHCHECK now probes only the Ingress front door (nginx `:49200/api/health`); the gateway probe is gone. During the post-update image-activation/doctor window the gateway is down for up to ~30 min while nginx serves fine — the old probe marked the container unhealthy and the Supervisor SIGTERMed the app mid-repair (observed 2026-12-25, exit 143). The gateway is supervised internally by run.sh (backoff + auto doctor repair), so no Supervisor signal is needed for it.
+
 OpenClaw 2026.12.19 → 2026.12.21 (two upstream releases: 12.20, 12.21). Relevant here: **Dreaming is retired upstream** — 12.21 removes the automatic dreaming sweep/diary/promotion and its schedule on upgrade; your own files stay in place; the grounded entries written by the manual rem-backfill tool run on 2026-12-19 (not produced by this release) remain in the DREAMS.md files. Chats survive interruptions and updates more reliably (12.20); Telegram attachment delivery fixes; **2026.12.21 adds self-repairing automations** (failed recurring jobs can ask the owning chat to investigate and fix), drag-and-drop chat organization, and admin-managed SSH machines for remote commands. No breaking changes for this add-on; **no config migration required**. unicode-guard re-verified against the 2026.12.21 dist (0 remnants / 17,538 files); ciao stays 1.3.12.
 
 ## [0.7.13.58] - 2026-12-24
