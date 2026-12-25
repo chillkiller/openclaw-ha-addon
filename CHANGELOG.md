@@ -1,6 +1,16 @@
+# Changelog — OpenClaw Assistant (Home Assistant App)
+
+All notable changes to this project are documented here. Newest release first.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Each entry summarizes user-visible changes. Full engineering notes:
+[openclaw_ha_addon/CHANGELOG.md](openclaw_ha_addon/CHANGELOG.md).
+
 ## [0.7.13.59] - 2026-12-25
 
-OpenClaw 2026.12.19 → 2026.12.21 (two upstream releases: 12.20, 12.21). Relevant here: **Dreaming is retired upstream** — 12.21 removes the automatic dreaming sweep/diary/promotion and its schedule on upgrade; your own files stay in place; the grounded backfill entries from the 2026-12-19 rem-backfill run remain in the DREAMS.md files. Chats survive interruptions and updates more reliably (12.20); Telegram attachment delivery fixes; **2026.12.21 adds self-repairing automations** (failed recurring jobs can ask the owning chat to investigate and fix), drag-and-drop chat organization, and admin-managed SSH machines for remote commands. No breaking changes for this add-on; **no config migration required**. unicode-guard re-verified against the 2026.12.21 dist (0 remnants / 17,538 files); ciao stays 1.3.12.
+OpenClaw 2026.12.19 → 2026.12.21 (two upstream releases: 12.20, 12.21). Relevant here: **Dreaming is retired upstream** — 12.21 removes the automatic dreaming sweep/diary/promotion and its schedule on upgrade; your own files stay in place; the grounded entries written by the manual rem-backfill tool run on 2026-12-19 (not produced by this release) remain in the DREAMS.md files. Chats survive interruptions and updates more reliably (12.20); Telegram attachment delivery fixes; **2026.12.21 adds self-repairing automations** (failed recurring jobs can ask the owning chat to investigate and fix), drag-and-drop chat organization, and admin-managed SSH machines for remote commands. No breaking changes for this add-on; **no config migration required**. unicode-guard re-verified against the 2026.12.21 dist (0 remnants / 17,538 files); ciao stays 1.3.12.
 
 ## [0.7.13.58] - 2026-12-24
 

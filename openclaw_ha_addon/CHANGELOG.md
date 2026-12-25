@@ -1,3 +1,12 @@
+# Changelog — OpenClaw Assistant (Home Assistant App)
+
+All notable changes to this project are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
+
 ## [0.7.13.59] - 2026-12-25
 
 OpenClaw 2026.12.19 → 2026.12.21 (2026.12.20, 2026.12.21). Highlights:
