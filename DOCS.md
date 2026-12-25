@@ -313,7 +313,7 @@ The app exposes two health endpoints through nginx:
 | `/api/health` | nginx ingress proxy is up (used by the landing page badge) |
 | `/webui/healthz` | OpenClaw gateway `/healthz` proxied for the landing page JS |
 
-Additionally, the Dockerfile `HEALTHCHECK` verifies both `/api/health` and the OpenClaw gateway `/healthz` endpoint so Home Assistant Supervisor waits until the gateway is actually ready before marking the app as started.
+Since 0.7.13.59 the Dockerfile `HEALTHCHECK` probes **only** the nginx front door (`/api/health`). The gateway is supervised by the app itself (automatic restart with backoff + `doctor --fix` repair), so the Supervisor no longer waits for gateway readiness. Rationale: image activation / `doctor --fix` can take ~30 minutes after a version bump while the gateway is down; a gateway probe here marked the container unhealthy mid-repair and the Supervisor SIGTERMed the app (observed 2026-12-25). A permanently dead gateway is not escalated by the Supervisor — watch the landing-page badge or app log for that case.
 
 ---
 
