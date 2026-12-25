@@ -1,5 +1,5 @@
 # OpenClaw HA-App v0.7.13 — Debian Bookworm Full-Stack
-# OpenClaw 2026.12.19 + node-llama-cpp@3.22.5 + mcporter@0.20.1 + CUPS/Scanner + crawl4ai + Go-PATH-Fix + D-Bus/Avahi
+# OpenClaw 2026.12.21 + node-llama-cpp@3.22.5 + mcporter@0.20.1 + CUPS/Scanner + crawl4ai + Go-PATH-Fix + D-Bus/Avahi
 # v0.7.13.57 introduced avahi-daemon + avahi-utils in the apt list (mDNS backend "avahi", see run.sh configure_avahi_mdns)
 # Builder stage removed (dead code since v0.7.5.1 — never wired)
 # Build dependencies are kept in the final image so runtime native builds work
@@ -10,7 +10,7 @@ FROM ghcr.io/home-assistant/${BUILD_ARCH}-base-debian:bookworm
 
 # Labels required when not using the official GitHub builder action
 LABEL \
-  io.hass.version="0.7.13.58" \
+  io.hass.version="0.7.13.59" \
   io.hass.type="app" \
   io.hass.arch="aarch64|amd64"
 
@@ -315,7 +315,7 @@ RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch
     && chmod +x /usr/local/bin/ttyd
 
 # =============================================================================
-# Install OpenClaw 2026.12.19 + node-llama-cpp 3.22.5 + mcporter 0.20.1
+# Install OpenClaw 2026.12.21 + node-llama-cpp 3.22.5 + mcporter 0.20.1
 # Bundle node-llama-cpp in the image so the default local memory/embeddings
 # provider works in HAOS without requiring manual npm installs in /usr/lib.
 #
@@ -331,20 +331,19 @@ ENV NODE_LLAMA_CPP_POSTINSTALL=skip
 # engine bump). npm itself verifies the registry dist.integrity for the pinned
 # version; the post-install gate re-checks the exact installed version so a
 # silently wrong registry manifest fails the build loudly.
-# 2026-12-24 bump to 2026.12.19 (rolls up 2026.12.17 + 2026.12.18 + 2026.12.19):
-# includes the Knowledge prompt-budget fix (#228056, first shipped in 2026.12.18) — the
-# gateway no longer starves the Knowledge index behind the 1s before_prompt_build budget;
-# scheduler hardening (invalid cron settings rejected, duplicate failure alerts eliminated),
-# memory/search robustness (forget-session boundary, short-word/CJK search, faster Active
-# Memory on large SQLite stores), Automation "reviews" (opt-in), OpenAI/Claude/Gemini model
-# updates. No breaking changes for this add-on; avahi mDNS backend (0.7.13.57) unchanged.
-# The Node.js line is derived from OpenClaw's own engines.node range (see oc_node_version.py).
-# The unicode-guard anchors and the sanitize anchor were re-verified against the
-# 2026.12.19 dist (universality sweep: 0 remnants across 18,859 files), and
+# 2026-12-25 bump to 2026.12.21 (rolls up 2026.12.20 + 2026.12.21):
+# 2026.12.21 retires Dreaming — the upstream automatic sweep/diary/promotion and its
+# cron schedule are removed on upgrade; existing files stay in place and no config
+# migration is required (a `dreaming` block in config simply becomes inert). Other 12.20/12.21
+# changes: chat recovery after interruptions, Telegram attachment fixes, self-repairing
+# automations (opt-in via owner-conversation repair), SSH-managed remote machines, sidebar
+# drag-and-drop. The Node.js line is derived from OpenClaw's own engines.node range (see
+# oc_node_version.py). The unicode-guard anchors and the sanitize anchor were re-verified
+# against the 2026.12.21 dist (universality sweep: 0 remnants across 17,538 files), and
 # @homebridge/ciao stayed pinned at 1.3.12 with the mDNS guard applied cleanly.
 RUN export PATH="/usr/bin:/bin:${PATH}"; \
-    npm install -g openclaw@2026.12.19 \
-    && /usr/bin/node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('/usr/lib/node_modules/openclaw/package.json','utf8'));if(p.version!=='2026.12.19'){console.error('ERROR: unexpected OpenClaw version installed: '+p.version);process.exit(1)};console.log('OpenClaw pin verified: '+p.version)" \
+    npm install -g openclaw@2026.12.21 \
+    && /usr/bin/node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('/usr/lib/node_modules/openclaw/package.json','utf8'));if(p.version!=='2026.12.21'){console.error('ERROR: unexpected OpenClaw version installed: '+p.version);process.exit(1)};console.log('OpenClaw pin verified: '+p.version)" \
     && python3 /tmp/oc_node_version.py --package-json /usr/lib/node_modules/openclaw/package.json --runtime-floors /usr/lib/node_modules/openclaw --verify "$(/usr/bin/node --version | sed 's/^v//')" \
     && npm install -g node-llama-cpp@3.22.5 \
     && npm install -g mcporter@0.20.1 \

@@ -1,11 +1,12 @@
-# Changelog — OpenClaw Assistant (Home Assistant App)
+## [0.7.13.59] - 2026-12-25
 
-All notable changes to this project are documented here.
+OpenClaw 2026.12.19 → 2026.12.21 (2026.12.20, 2026.12.21). Highlights:
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-
-For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
+- **Dreaming is retired upstream** (2026.12.21): the automatic sweep/diary/promotion and its cron schedule are removed on upgrade, even with read-only/symlinked configs. Existing notes and DREAMS.md files are untouched. No config migration required on our side (the `dreaming` block stays but becomes inert).
+- 2026.12.20: chats recover better after interruptions/updates; Telegram attachments fixed; updates and memory search more reliable.
+- 2026.12.21: self-repairing automations (a failing recurring job can route a repair request back to the owning chat), admin-managed SSH machines for remote commands (explicit grants — review before enabling), drag-and-drop chat organization in the sidebar.
+- unicode-guard re-verified against the 2026.12.21 dist (0 remnants / 17,538 files; package shrank with upstream); ciao stays 1.3.12.
+- Pin gate: exit 0. Tests: 262 OK.
 
 ## [0.7.13.58] - 2026-12-24
 

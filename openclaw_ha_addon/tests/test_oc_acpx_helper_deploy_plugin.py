@@ -1487,7 +1487,7 @@ class PersistentHarnessInstallTest(unittest.TestCase):
 
     def _expected_dependencies(self):
         return {
-            "@openclaw/acpx": "2026.12.19",
+            "@openclaw/acpx": "2026.12.21",
             "opencode-ai": "1.19.6",
             "@mariozechner/pi-coding-agent": "0.73.1",
             "@github/copilot": "1.0.129",
