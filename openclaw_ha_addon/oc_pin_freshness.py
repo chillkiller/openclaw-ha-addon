@@ -76,14 +76,14 @@ IMAGE_PIN_PACKAGES = ("node-llama-cpp", "mcporter", "pnpm")
 
 # Curated Python security floors, analogous to the Node.js
 # NODE_SECURITY_RELEASE_FLOORS table shipped by the OpenClaw runtime (read by
-# oc_node_version.py). Survey 2026-11-28: crawl4ai 0.9.6 is the security
+# oc_node_version.py). Survey 2026-11-28: crawl4ai 0.9.6 was the security
 # release covering 11 advisories (among them the high-severity Brotli
 # CVE-2026-111497); playwright>=1.64.1, patchright>=1.64.2 and brotli>=1.2.1
-# are exactly the minimums crawl4ai 0.9.6 itself requires. Keys are PEP 503
+# are exactly the minimums crawl4ai requires (0.9.7, 2026-12-24, is current). Keys are PEP 503
 # normalized names. load_pins() fails closed when a floor package disappears
 # from the Dockerfile; a declared requirement below its floor fails the gate.
 PYPI_SECURITY_RELEASE_FLOORS = {
-    "crawl4ai": "0.9.6",
+    "crawl4ai": "0.9.7",
     "playwright": "1.64.1",
     "patchright": "1.64.2",
     "brotli": "1.2.1",

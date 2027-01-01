@@ -447,7 +447,7 @@ this group is INERT — only the switches apply.
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `acpx_enabled` | bool | `false` | Top level. MASTER gate for the ACP surface: `false` = no writer deploy/config transfer or ACPX initialization; `true` = installs the persistent, pinned ACPX/harness npm project and enables the reference-worker allowlist (`codex`, `claude`, `opencode`, `pi`). Existing operator agents are preserved; no coordinator or `openclaw` entry is generated |
-| `harness_config_writer_enabled` | bool | `false` | Top level. Deploy + register the bundled harness-config-writer plugin. Fine switch within the `acpx_enabled` master gate; needs `harness_base_url` to generate anything (empty base URL = complete no-op). Only byte-identical previously generated entries are refreshed — operator hand-edits and entries without the configured base URL are left intact |
+| `harness_config_writer_enabled` | bool | `false` | Top level. Deploy + register the bundled harness-config-writer plugin. Fine switch within the `acpx_enabled` master gate; needs `harness_base_url` to generate anything (empty base URL = complete no-op). Generated entries are refreshed on every boot; since v0.7.13.60 **add-on options win over hand edits** (previous hand-set values are logged on overwrite) |
 | `harness_base_url` | string | _(empty)_ | Backend endpoint for all local-provider harnesses (any OpenAI-compatible API, e.g. `http://198.51.100.20:11434`). Used by the ACPX wrappers when no real `ANTHROPIC_API_KEY`/`OPENAI_API_KEY` is set (ignored per provider once real keys exist in `gateway_env_vars`). Doubles as the harness-config-writer ACTIVATOR: empty = nothing generated. Built-in fallback when unset: `http://localhost:11434` |
 | `harness_api_key` | string | _(empty)_ | API key handed to generated harness entries (shared writer default) |
 | `harness_model` | string | _(empty)_ | Compatibility input for writer-generated entries. Per-harness option > this shared value > gateway default. Canonical model ownership is the HCW harness entry; see the one-release deprecation shim below |
@@ -462,6 +462,11 @@ this group is INERT — only the switches apply.
 ---
 
 ## 6. Use Case Guides
+
+### How harness env config reaches the agent (since v0.7.13.60)
+
+The add-on writes each harness's env to `/config/.openclaw/acpx/harness-env/<id>.env`. Since v0.7.13.60 the add-on also generates a tiny POSIX wrapper `/config/.openclaw/acpx/harness-env/<id>.sh` per harness and points
+`plugins.entries.acpx.config.agents.<id>.command` at it (only if the harness binary is installed). The wrapper sources the `.env` file and execs the real CLI — so per-harness environment (model, base URL, API key) actually reaches the process. Disabling `harness_config_writer_enabled` removes the wrappers and restores the previous acpx command entries. Harnesses without an installed binary are skipped with an INFO log.
 
 ### 6a. LAN Access Setup
 
@@ -898,9 +903,9 @@ add-on still writes native Codex configuration for clients that read
 | Pi | `@mariozechner/pi-coding-agent` | `0.73.1` |
 | Copilot | `@github/copilot` | `1.0.129` |
 | Kilo | `@kilocode/cli` | `7.11.3` |
-| Qwen | `@qwen-code/qwen-code` | `0.31.0` |
+| Qwen | `@qwen-code/qwen-code` | `0.35.1` |
 | Gemini | `@google/gemini-cli` | `0.74.1` |
-| Droid | `@factory/cli` | `1.41.0` |
+| Droid | `@factory/cli` | `1.44.1` |
 | iFlow | `@iflow-ai/iflow-cli` | `0.5.19` |
 
 #### Codex configuration ownership
@@ -1128,7 +1133,7 @@ runtime is an app update — every app release carries its pinned OpenClaw
 version (see the release notes and `DEPLOYMENT.md`). To check what your
 running container holds, use `openclaw --version` in the web terminal.
 
-Before tagging a release, maintainers run `python3 openclaw_ha_addon/oc_pin_freshness.py` from the repository root. The gate checks every bundled pin across ecosystems: npm (OpenClaw, ACPX, all managed harness CLIs, and the image tools `node-llama-cpp`, `mcporter` and `pnpm`), PyPI (every `uv pip install` requirement in the Dockerfile, checked against `pypi.org` and the curated security-floor table `PYPI_SECURITY_RELEASE_FLOORS`: crawl4ai 0.9.6, playwright 1.64.1, patchright 1.64.2, brotli 1.2.1), the Go `GO_VERSION` toolchain pin against the current stable Go release, and every pinned GitHub release download (bun, uv, ttyd) against the repository's latest release. Homebrew is installed from HEAD and is reported for information only. The release must not be tagged while OpenClaw or ACPX lags behind the npm registry `latest` dist-tag or while a curated PyPI security floor is violated; unpinned GitHub `releases/latest/download` URLs fail the gate outright. Other harness/image-tool drift warns by default, and `--strict` makes it fatal. Semantics to note: PyPI `>=` floor pins never fail on drift (the build resolves the newest compatible release at build time); exact `==` pins drift-warn like npm image pins; a floor package disappearing from the Dockerfile fails the gate (fail-closed); environment-marker requirements and `-r` requirement files are rejected outright. The gate is fail-closed on registry errors (exit 2) — in a network-restricted or offline release environment it cannot pass, so run it with network access or an explicit `--timeout`. The unauthenticated GitHub API allows 60 requests/hour (~4 are used per run); CI matrices should pass `GITHUB_TOKEN` through or accept exit 2 when exhausted. The gate currently detects the curated `RUN`-instruction pins only; pins moved into `ENV`/`ARG` or multi-asset GitHub releases are not tracked yet. The check is run manually at release time; no workflow enforces it, so do not tag without a fresh exit-0 run.
+Before tagging a release, maintainers run `python3 openclaw_ha_addon/oc_pin_freshness.py` from the repository root. The gate checks every bundled pin across ecosystems: npm (OpenClaw, ACPX, all managed harness CLIs, and the image tools `node-llama-cpp`, `mcporter` and `pnpm`), PyPI (every `uv pip install` requirement in the Dockerfile, checked against `pypi.org` and the curated security-floor table `PYPI_SECURITY_RELEASE_FLOORS`: crawl4ai 0.9.7, playwright 1.64.1, patchright 1.64.2, brotli 1.2.1), the Go `GO_VERSION` toolchain pin against the current stable Go release, and every pinned GitHub release download (bun, uv, ttyd) against the repository's latest release. Homebrew is installed from HEAD and is reported for information only. The release must not be tagged while OpenClaw or ACPX lags behind the npm registry `latest` dist-tag or while a curated PyPI security floor is violated; unpinned GitHub `releases/latest/download` URLs fail the gate outright. Other harness/image-tool drift warns by default, and `--strict` makes it fatal. Semantics to note: PyPI `>=` floor pins never fail on drift (the build resolves the newest compatible release at build time); exact `==` pins drift-warn like npm image pins; a floor package disappearing from the Dockerfile fails the gate (fail-closed); environment-marker requirements and `-r` requirement files are rejected outright. The gate is fail-closed on registry errors (exit 2) — in a network-restricted or offline release environment it cannot pass, so run it with network access or an explicit `--timeout`. The unauthenticated GitHub API allows 60 requests/hour (~4 are used per run); CI matrices should pass `GITHUB_TOKEN` through or accept exit 2 when exhausted. The gate currently detects the curated `RUN`-instruction pins only; pins moved into `ENV`/`ARG` or multi-asset GitHub releases are not tracked yet. The check is run manually at release time; no workflow enforces it, so do not tag without a fresh exit-0 run.
 
 ### Checking your version
 

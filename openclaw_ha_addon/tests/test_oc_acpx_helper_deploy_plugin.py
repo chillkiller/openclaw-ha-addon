@@ -241,7 +241,7 @@ class DeployPluginsEnabledOptionTest(unittest.TestCase):
         codex_dir = self.config_dir / ".codex"
         (codex_dir / "config.toml").write_text("model = \"writer-generated\"\n")
         env_dir = self.config_dir / "acpx" / "harness-env"
-        env_dir.mkdir(parents=True)
+        env_dir.mkdir(parents=True, exist_ok=True)
         (env_dir / "claude.env").write_text("ANTHROPIC_MODEL='x'\n")
 
     def test_first_enable_takes_snapshot_of_pre_writer_state(self) -> None:
@@ -814,7 +814,7 @@ class AddonHarnessDefaultsTest(unittest.TestCase):
         self.assertNotIn("opencode", harnesses)
         self.assertIn("claude", harnesses)
 
-    def test_operator_owned_entry_untouched(self) -> None:
+    def test_addon_options_win_over_manual_entry(self) -> None:
         manual = {"codex": {"model": "operator-model",
                             "baseUrl": "http://operator-lan:1234"}}
         self.config_dir.joinpath("openclaw.json").write_text(json.dumps({
@@ -828,8 +828,9 @@ class AddonHarnessDefaultsTest(unittest.TestCase):
         self.set_env(base_url="http://10.0.0.5:11434", model="shared-model")
         self.assertTrue(helper.deploy_plugins())
         self.assertEqual(
-            self.harnesses()["codex"], manual["codex"],
-            "operator hand entry wins over the shared defaults",
+            self.harnesses()["codex"],
+            {"model": "shared-model", "baseUrl": "http://10.0.0.5:11434"},
+            "add-on options win over a hand-edited entry (2027-01-01)",
         )
         self.assertIn("claude", self.harnesses(), "other harnesses generated")
 
@@ -842,7 +843,7 @@ class AddonHarnessDefaultsTest(unittest.TestCase):
         self.assertTrue(helper.deploy_plugins())
         self.assertEqual(self.harnesses(), {})
 
-    def test_hand_edited_generated_entry_is_kept_not_regenerated(self) -> None:
+    def test_hand_edited_generated_entry_is_overwritten_by_options(self) -> None:
         self.set_env(base_url="http://10.0.0.5:11434", model="m1")
         self.assertTrue(helper.deploy_plugins())
         hand_edited = {"model": "operator-override", "baseUrl": "http://x:1"}
@@ -851,13 +852,13 @@ class AddonHarnessDefaultsTest(unittest.TestCase):
             "config"
         ]["harnesses"]["codex"] = hand_edited
         self.path.write_text(json.dumps(cfg))
-        # Change options + rerun: the hand-edited entry must stay untouched.
+        # Change options + rerun: the hand-edited entry is replaced by the options.
         self.set_env(base_url="http://10.0.0.5:11434", model="m2")
         self.assertTrue(helper.deploy_plugins())
         harnesses = self.harnesses()
-        self.assertEqual(harnesses["codex"], hand_edited, "operator wins")
-        self.assertEqual(harnesses["opencode"]["model"], "m2",
-                         "untouched generated entries DO refresh")
+        self.assertEqual(harnesses["codex"]["model"], "m2",
+                         "add-on options win over hand edits (2027-01-01)")
+        self.assertEqual(harnesses["opencode"]["model"], "m2")
 
     def _pop_claude_envs(self) -> None:
         for key in ("OLLAMA_CLAUDE_MODEL", "OLLAMA_ACP_MODEL",
@@ -939,10 +940,10 @@ class AddonHarnessDefaultsTest(unittest.TestCase):
         self.assertTrue(helper.deploy_plugins())
         self.assertEqual(self.harnesses()["claude"]["model"], "gateway-default-model")
 
-    def test_operator_model_array_entry_is_untouched_and_refresh_stable(self) -> None:
-        # γ multi-model: a hand-written models array differs from the managed
-        # book → operator ownership (untouched), and the merge stays
-        # byte-stable across boots (book never carried models).
+    def test_hand_edited_model_array_entry_becomes_addon_wins(self) -> None:
+        # 2027-01-01 (GaRoN): add-on options win over hand edits. A hand-written
+        # models array no longer freezes the entry; the add-on default is
+        # rewritten on every boot (idempotent), the previous value is logged.
         manual = {"codex": {"model": "operator-model",
                             "baseUrl": "http://operator-lan:1234",
                             "models": ["a", "b"]}}
@@ -956,10 +957,13 @@ class AddonHarnessDefaultsTest(unittest.TestCase):
         }))
         self.set_env(base_url="http://10.0.0.5:11434", model="shared-model")
         self.assertTrue(helper.deploy_plugins())
-        self.assertEqual(self.harnesses()["codex"], manual["codex"],
-                         "hand models array = operator owned, untouched")
+        self.assertEqual(
+            self.harnesses()["codex"],
+            {"model": "shared-model", "baseUrl": "http://10.0.0.5:11434"},
+            "add-on options win; manual models array replaced by add-on default",
+        )
         self.assertTrue(helper.deploy_plugins())
-        self.assertEqual(self.harnesses()["codex"], manual["codex"])
+        self.assertEqual(self.harnesses()["codex"]["model"], "shared-model")
 
     def test_merge_is_idempotent_across_boots(self) -> None:
         self.set_env(base_url="http://10.0.0.5:11434", model="m1")
@@ -1487,14 +1491,14 @@ class PersistentHarnessInstallTest(unittest.TestCase):
 
     def _expected_dependencies(self):
         return {
-            "@openclaw/acpx": "2026.12.21",
+            "@openclaw/acpx": "2026.12.25",
             "opencode-ai": "1.19.6",
             "@mariozechner/pi-coding-agent": "0.73.1",
             "@github/copilot": "1.0.129",
             "@kilocode/cli": "7.11.3",
-            "@qwen-code/qwen-code": "0.31.0",
+            "@qwen-code/qwen-code": "0.35.1",
             "@google/gemini-cli": "0.74.1",
-            "@factory/cli": "1.41.0",
+            "@factory/cli": "1.44.1",
             "@iflow-ai/iflow-cli": "0.5.19",
         }
 
@@ -1988,3 +1992,79 @@ class ManagedExtensionsRootDeployTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class HarnessEnvWrapperTest(unittest.TestCase):
+    """0.7.13.60: the harness-env channel is real — wrappers source the env
+    file and exec the harness; disabling writer restores prior acpx entries."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.config_dir = Path(self.tmp.name) / "config"
+        self.config_dir.mkdir()
+        (self.config_dir / "openclaw.json").write_text(json.dumps(
+            {"agents": {"entries": {}}}))
+        self.bin_dir = Path(self.tmp.name) / "bin"
+        self.bin_dir.mkdir()
+        self._orig_which = shutil.which
+        binary = self.bin_dir / "mybin"
+        binary.write_text("#!/bin/sh\necho BIN:$@\n")
+        binary.chmod(0o755)
+
+        def fake_which(name, *a, **k):
+            return str(binary) if name in ("gemini", "droid", "copilot", "qwen",
+                                           "iflow", "kilo") else None
+
+        self.patches = [
+            mock.patch.object(helper, "CONFIG_DIR", self.config_dir),
+            mock.patch.object(helper, "ACPX_DIR", self.config_dir / "acpx"),
+            mock.patch.object(helper.shutil, "which", side_effect=fake_which),
+            mock.patch.dict(os.environ, {}, clear=False),
+        ]
+        for patcher in self.patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _write_env(self, harness: str, body: str) -> None:
+        env_dir = self.config_dir / "acpx" / "harness-env"
+        env_dir.mkdir(parents=True)
+        (env_dir / f"{harness}.env").write_text(body)
+
+    def test_wrapper_sources_env_and_execs_binary(self) -> None:
+        self._write_env("gemini", "GEMINI_MODEL='test-model-123'\n")
+        self.assertTrue(helper.ensure_harness_env_wrappers())
+        wrapper = self.config_dir / "acpx" / "harness-env" / "gemini.sh"
+        self.assertTrue(wrapper.is_file())
+        probe = self.config_dir / "probe.sh"
+        probe.write_text("#!/bin/sh\nprintf '%s' \"$GEMINI_MODEL\"\n")
+        probe.chmod(0o755)
+        # the wrapper must source the env and exec the resolved binary
+        out = subprocess.run([str(wrapper), "alpha", "beta"],
+                             capture_output=True, text=True, check=True)
+        self.assertEqual(out.stdout.strip(), "BIN:alpha beta")
+
+    def test_acpx_agents_wired_and_restored(self) -> None:
+        cfg_path = self.config_dir / "openclaw.json"
+        cfg = json.loads(cfg_path.read_text())
+        cfg.setdefault("plugins", {}).setdefault("entries", {})["acpx"] = {
+            "config": {"agents": {"gemini": {"command": "/original/gemini", "args": ["--fast"]}}}
+        }
+        cfg_path.write_text(json.dumps(cfg))
+        self.assertTrue(helper.ensure_harness_env_wrappers())
+        cfg = json.loads(cfg_path.read_text())
+        entry = cfg["plugins"]["entries"]["acpx"]["config"]["agents"]["gemini"]
+        self.assertTrue(entry["command"].endswith("harness-env/gemini.sh"))
+        self.assertEqual(entry["args"], [])
+        self.assertTrue(helper.remove_harness_env_wrappers())
+        cfg = json.loads(cfg_path.read_text())
+        entry = cfg["plugins"]["entries"]["acpx"]["config"]["agents"]["gemini"]
+        self.assertEqual(entry, {"command": "/original/gemini", "args": ["--fast"]},
+                         "previous acpx command restored on disable")
+        self.assertFalse((self.config_dir / "acpx" / "harness-env" / "gemini.sh").exists())
+
+    def test_missing_binary_skips_wrapper_but_keeps_others(self) -> None:
+        # kimi + kiro are absent from PATH in this fixture
+        self.assertTrue(helper.ensure_harness_env_wrappers())
+        env_dir = self.config_dir / "acpx" / "harness-env"
+        self.assertFalse((env_dir / "kimi.sh").exists())
+        self.assertTrue((env_dir / "gemini.sh").exists())

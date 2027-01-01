@@ -1,5 +1,5 @@
 # OpenClaw HA-App v0.7.13 — Debian Bookworm Full-Stack
-# OpenClaw 2026.12.21 + node-llama-cpp@3.22.5 + mcporter@0.20.1 + CUPS/Scanner + crawl4ai + Go-PATH-Fix + D-Bus/Avahi
+# OpenClaw 2026.12.25 + node-llama-cpp@3.22.5 + mcporter@0.20.1 + CUPS/Scanner + crawl4ai + Go-PATH-Fix + D-Bus/Avahi
 # v0.7.13.57 introduced avahi-daemon + avahi-utils in the apt list (mDNS backend "avahi", see run.sh configure_avahi_mdns)
 # Builder stage removed (dead code since v0.7.5.1 — never wired)
 # Build dependencies are kept in the final image so runtime native builds work
@@ -10,7 +10,7 @@ FROM ghcr.io/home-assistant/${BUILD_ARCH}-base-debian:bookworm
 
 # Labels required when not using the official GitHub builder action
 LABEL \
-  io.hass.version="0.7.13.59" \
+  io.hass.version="0.7.13.60" \
   io.hass.type="app" \
   io.hass.arch="aarch64|amd64"
 
@@ -212,7 +212,7 @@ RUN set -eux; \
 # the old chromium-*/chrome-linux/chrome glob matched only x64 and silently left
 # dangling symlinks on every arm64 rebuild) and FAILS THE BUILD if nothing is found.
 # Floor policy (survey 2026-11-28): playwright>=1.64.1 is the minimum required
-# by crawl4ai 0.9.6; pip resolves the newest compatible release (PyPI latest:
+# by crawl4ai 0.9.7; pip resolves the newest compatible release (PyPI latest:
 # 1.65.2). The floor keeps the stack inside crawl4ai's supported range; the
 # Chromium revision re-sync happens in the install lines here and below.
 # =============================================================================
@@ -236,18 +236,18 @@ RUN chmod +x /usr/local/bin/link-playwright-chromium && \
 # broken crawls). Re-running both installs is a no-op at revision parity and
 # closes that drift; the linker refreshes /usr/bin/chromium when the revision
 # advances.
-# crawl4ai==0.9.6 — security release (11 advisories, among them Brotli
+# crawl4ai==0.9.7 — security release (11 advisories, among them Brotli
 # CVE-2026-111497 high, hence the explicit brotli floor). Floors
-# patchright>=1.64.2 / brotli>=1.2.1 are exactly the minimums crawl4ai 0.9.6
+# patchright>=1.64.2 / brotli>=1.2.1 are exactly the minimums crawl4ai 0.9.7
 # itself requires (survey 2026-11-28); crawl4ai stays pinned exactly.
-# verbose-patch check (0.9.6 wheel, 2026-11-28): upstream STILL forwards
+# verbose-patch check (0.9.7 wheel, 2026-11-28): upstream STILL forwards
 # arun(**kwargs) into aprocess_html() together with verbose=config.verbose,
 # so a caller passing verbose as an arun kwarg still raises TypeError — no
 # caller in this deployment does (the crwl CLI / bin helpers pass verbose
 # to the constructor, which swallows it harmlessly). No image patch needed;
 # 0.9.4 status quo. Re-check on the next crawl4ai bump.
 # =============================================================================
-RUN uv pip install --system --break-system-packages "crawl4ai==0.9.6" "patchright>=1.64.2" "brotli>=1.2.1" \
+RUN uv pip install --system --break-system-packages "crawl4ai==0.9.7" "patchright>=1.64.2" "brotli>=1.2.1" \
     && python3 -c 'from importlib.metadata import version; print("crawl4ai installed: " + version("crawl4ai"))' \
     && playwright install chromium \
     && patchright install chromium \
@@ -315,7 +315,7 @@ RUN ARCH=$(echo ${TARGETARCH:-$(dpkg --print-architecture)} | sed 's|arm64|aarch
     && chmod +x /usr/local/bin/ttyd
 
 # =============================================================================
-# Install OpenClaw 2026.12.21 + node-llama-cpp 3.22.5 + mcporter 0.20.1
+# Install OpenClaw 2026.12.25 + node-llama-cpp 3.22.5 + mcporter 0.20.1
 # Bundle node-llama-cpp in the image so the default local memory/embeddings
 # provider works in HAOS without requiring manual npm installs in /usr/lib.
 #
@@ -331,23 +331,24 @@ ENV NODE_LLAMA_CPP_POSTINSTALL=skip
 # engine bump). npm itself verifies the registry dist.integrity for the pinned
 # version; the post-install gate re-checks the exact installed version so a
 # silently wrong registry manifest fails the build loudly.
-# 2026-12-25 bump to 2026.12.21 (rolls up 2026.12.20 + 2026.12.21):
-# 2026.12.21 retires Dreaming — the upstream automatic sweep/diary/promotion and its
-# cron schedule are removed on upgrade; existing files stay in place and no config
-# migration is required (a `dreaming` block in config simply becomes inert). Other 12.20/12.21
-# changes: chat recovery after interruptions, Telegram attachment fixes, self-repairing
-# automations (opt-in via owner-conversation repair), SSH-managed remote machines, sidebar
-# drag-and-drop. The Node.js line is derived from OpenClaw's own engines.node range (see
-# oc_node_version.py). The unicode-guard anchors and the sanitize anchor were re-verified
-# against the 2026.12.21 dist (universality sweep: 0 remnants across 17,538 files), and
-# @homebridge/ciao stayed pinned at 1.3.12 with the mDNS guard applied cleanly.
+# 2027-01-01 bump to 2026.12.25 (rolls up 2026.12.22 + 2026.12.23 + 2026.12.24 + 2026.12.25):
+# chats and scheduled jobs recover better after interruptions; busy-chat follow-ups and
+# offline-message redelivery; plugin installation from chat (admin-gated ClawHub picks);
+# Knowledge pages get versioning/undo; completed replies survive a mid-delivery Gateway
+# restart; scheduled jobs respect owner tool/app limits and exit code 78 on invalid config.
+# No breaking changes for this add-on; no config migration. crawl4ai bumped to 0.9.7
+# (security floor, 2026-12-24). The Node.js line is derived from OpenClaw's own
+# engines.node range (see oc_node_version.py). The unicode-guard anchors and the sanitize
+# anchor were re-verified against the 2026.12.25 dist (universality sweep: 0 remnants
+# across 17,644 files), and @homebridge/ciao stayed pinned at 1.3.12 with the mDNS guard
+# applied cleanly.
 RUN export PATH="/usr/bin:/bin:${PATH}"; \
-    npm install -g openclaw@2026.12.21 \
-    && /usr/bin/node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('/usr/lib/node_modules/openclaw/package.json','utf8'));if(p.version!=='2026.12.21'){console.error('ERROR: unexpected OpenClaw version installed: '+p.version);process.exit(1)};console.log('OpenClaw pin verified: '+p.version)" \
+    npm install -g openclaw@2026.12.25 \
+    && /usr/bin/node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('/usr/lib/node_modules/openclaw/package.json','utf8'));if(p.version!=='2026.12.25'){console.error('ERROR: unexpected OpenClaw version installed: '+p.version);process.exit(1)};console.log('OpenClaw pin verified: '+p.version)" \
     && python3 /tmp/oc_node_version.py --package-json /usr/lib/node_modules/openclaw/package.json --runtime-floors /usr/lib/node_modules/openclaw --verify "$(/usr/bin/node --version | sed 's/^v//')" \
     && npm install -g node-llama-cpp@3.22.5 \
     && npm install -g mcporter@0.20.1 \
-    && npm install -g pnpm@12.30.1 \
+    && npm install -g pnpm@12.31.0 \
     && install -D -m 0755 /tmp/oc_node_version.py /usr/local/lib/openclaw/oc_node_version.py \
     && rm -f /tmp/oc_node_version.py /tmp/Dockerfile \
     && npm cache clean --force

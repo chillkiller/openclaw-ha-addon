@@ -101,7 +101,7 @@ class PinFreshnessTests(unittest.TestCase):
 
     def test_all_current_passes(self):
         pins = [
-            freshness.PackagePin("openclaw", "2026.12.21", freshness.RUNTIME_FAMILY),
+            freshness.PackagePin("openclaw", "2026.12.25", freshness.RUNTIME_FAMILY),
             freshness.PackagePin("opencode-ai", "1.19.6", freshness.HARNESS_FAMILY),
         ]
         result, output, error = self.check(pins)
@@ -136,14 +136,14 @@ class PinFreshnessTests(unittest.TestCase):
         self.assertEqual(
             actual,
             {
-                "@openclaw/acpx": "2026.12.21",
+                "@openclaw/acpx": "2026.12.25",
                 "opencode-ai": "1.19.6",
                 "@mariozechner/pi-coding-agent": "0.73.1",
                 "@github/copilot": "1.0.129",
                 "@kilocode/cli": "7.11.3",
-                "@qwen-code/qwen-code": "0.31.0",
+                "@qwen-code/qwen-code": "0.35.1",
                 "@google/gemini-cli": "0.74.1",
-                "@factory/cli": "1.41.0",
+                "@factory/cli": "1.44.1",
                 "@iflow-ai/iflow-cli": "0.5.19",
             },
         )
@@ -185,7 +185,7 @@ class PinFreshnessTests(unittest.TestCase):
         runtime = freshness.extract_runtime_pin()
         self.assertEqual(
             runtime,
-            freshness.PackagePin("openclaw", "2026.12.21", freshness.RUNTIME_FAMILY),
+            freshness.PackagePin("openclaw", "2026.12.25", freshness.RUNTIME_FAMILY),
         )
         self.assertEqual(
             freshness.load_pins(adapter_lookup=lambda _v, _t: {})[0],
@@ -199,7 +199,7 @@ class PinFreshnessTests(unittest.TestCase):
             {
                 "node-llama-cpp": "3.22.5",
                 "mcporter": "0.20.1",
-                "pnpm": "12.30.1",
+                "pnpm": "12.31.0",
             },
         )
         self.assertEqual({pin.family for pin in pins}, {freshness.IMAGE_FAMILY})
@@ -285,7 +285,7 @@ RUN npm install -g openclaw@2026.11.6 \\
             {pin.package: (pin.operator, pin.pin) for pin in pins},
             {
                 "playwright": (">=", "1.64.1"),
-                "crawl4ai": ("==", "0.9.6"),
+                "crawl4ai": ("==", "0.9.7"),
                 "patchright": (">=", "1.64.2"),
                 "brotli": (">=", "1.2.1"),
             },
@@ -295,7 +295,7 @@ RUN npm install -g openclaw@2026.11.6 \\
 
     def test_new_uv_pip_requirement_is_discovered_automatically(self):
         source = """\
-RUN uv pip install --system --break-system-packages "crawl4ai==0.9.6" \\
+RUN uv pip install --system --break-system-packages "crawl4ai==0.9.7" \\
     "playwright>=1.64.1" "patchright>=1.64.2" "brotli>=1.2.1" \\
     && python3 -c 'print("installed")'
 RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
@@ -347,13 +347,13 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
     def test_pypi_exact_pin_drift_warns_by_default(self):
         pins = [
             freshness.PackagePin(
-                "crawl4ai", "0.9.6", freshness.IMAGE_FAMILY,
+                "crawl4ai", "0.9.7", freshness.IMAGE_FAMILY,
                 freshness.PYPI_ECOSYSTEM, "==",
             )
         ]
-        result, output, error = self.check(pins, pypi_latest={"crawl4ai": "0.9.7"})
+        result, output, error = self.check(pins, pypi_latest={"crawl4ai": "0.9.8"})
         self.assertEqual(result, freshness.EXIT_OK)
-        self.assertIn("crawl4ai | pin=0.9.6 | latest=0.9.7 | WARN", output)
+        self.assertIn("crawl4ai | pin=0.9.7 | latest=0.9.8 | WARN", output)
         self.assertEqual(error, "")
 
     def test_pypi_exact_pin_below_curated_floor_fails(self):
@@ -366,7 +366,7 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
         result, output, error = self.check(pins, pypi_latest={"crawl4ai": "0.9.7"})
         self.assertEqual(result, freshness.EXIT_DRIFT)
         self.assertIn("crawl4ai | pin=0.9.5 | latest=0.9.7 | FAIL", output)
-        self.assertIn("below the curated security floor 0.9.6", error)
+        self.assertIn("below the curated security floor 0.9.7", error)
 
     def test_strict_fails_on_pypi_exact_pin_drift(self):
         pins = [
@@ -378,7 +378,7 @@ RUN uv pip install --system --break-system-packages "example-mcp>=0.1.0"
         result, output, _ = self.check(
             pins,
             strict=True,
-            pypi_latest={"crawl4ai": "0.9.6"},
+            pypi_latest={"crawl4ai": "0.9.7"},
         )
         self.assertEqual(result, freshness.EXIT_DRIFT)
         self.assertIn("| FAIL", output)
@@ -527,14 +527,14 @@ RUN curl -fsSL "https://github.com/oven-sh/bun/releases/latest/download/bun-linu
     def test_uv_flags_with_values_are_consumed(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            df = self._write_dockerfile(tmp, 'RUN uv pip install --system --python 3.12 --index-url https://example.com/simple "crawl4ai==0.9.6" && echo done\n')
+            df = self._write_dockerfile(tmp, 'RUN uv pip install --system --python 3.12 --index-url https://example.com/simple "crawl4ai==0.9.7" && echo done\n')
             pins = freshness.extract_pypi_pins(df)
             self.assertEqual([p.package for p in pins], ["crawl4ai"])
 
     def test_uv_unknown_flag_fails_closed_with_named_flag(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            df = self._write_dockerfile(tmp, 'RUN uv pip install --frobnicate "crawl4ai==0.9.6"\n')
+            df = self._write_dockerfile(tmp, 'RUN uv pip install --frobnicate "crawl4ai==0.9.7"\n')
             with self.assertRaises(freshness.PinParseError) as ctx:
                 freshness.extract_pypi_pins(df)
             self.assertIn("--frobnicate", str(ctx.exception))

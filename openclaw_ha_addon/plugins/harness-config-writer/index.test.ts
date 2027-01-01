@@ -25,7 +25,7 @@ vi.mock("openclaw/plugin-sdk/core", () => ({
 }));
 
 // eslint-disable-next-line import/order
-import { ensureCodexAcpAuthEnv, registerHarnessConfigDeployment, resolveWriterGate } from "./index.js";
+import { claudeAmbientDivergence, ensureCodexAcpAuthEnv, registerHarnessConfigDeployment, resolveWriterGate } from "./index.js";
 
 type Logger = {
   debug?: (m: string) => void;
@@ -505,5 +505,27 @@ describe("registerHarnessConfigDeployment — Modellkatalog-Matching (γ)", () =
     const toml = readFileSync(codexTomlPath(root), "utf-8");
     expect(toml).not.toMatch(/^\[profiles\./m);
     expect(logs.join("\n")).toContain("codex=file-codex (models:none)");
+  });
+});
+describe("claudeAmbientDivergence (wiring diagnostic, 2027-01-01)", () => {
+  const entry = { model: "m", baseUrl: "http://b", apiKey: "k" };
+
+  it("reports ambient ANTHROPIC_* values that differ from harnesses.claude", () => {
+    const messages = claudeAmbientDivergence(entry, {
+      ANTHROPIC_MODEL: "other",
+      ANTHROPIC_BASE_URL: "http://b",
+      ANTHROPIC_AUTH_TOKEN: "tok",
+    });
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain("ANTHROPIC_MODEL='other'");
+    expect(messages[0]).toContain("harnesses.claude (m)");
+    expect(messages[1]).toContain("ANTHROPIC_AUTH_TOKEN='tok'");
+  });
+
+  it("stays silent when ambient matches, is unset, or the entry is absent", () => {
+    expect(claudeAmbientDivergence(entry, { ANTHROPIC_MODEL: "m", ANTHROPIC_BASE_URL: "http://b" })).toEqual([]);
+    // absent apiKey = documented placeholder "ollama"
+    expect(claudeAmbientDivergence({ model: "m" }, { ANTHROPIC_AUTH_TOKEN: "ollama", ANTHROPIC_MODEL: "m" })).toEqual([]);
+    expect(claudeAmbientDivergence(undefined, { ANTHROPIC_MODEL: "x" })).toEqual([]);
   });
 });

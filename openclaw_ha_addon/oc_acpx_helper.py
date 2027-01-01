@@ -26,6 +26,7 @@ All operations are idempotent and safe to run on every app restart.
 from __future__ import annotations
 
 import hashlib
+import shlex
 import base64
 import json
 import os
@@ -106,7 +107,7 @@ PI_AGENT_DIR = Path("/config/.pi/agent")
 
 # npm package versions (bump when the app image is rebuilt)
 ACPX_PACKAGE = "@openclaw/acpx"
-OPENCLAW_ACPX_VERSION = os.environ.get("OPENCLAW_ACPX_VERSION", "2026.12.21")
+OPENCLAW_ACPX_VERSION = os.environ.get("OPENCLAW_ACPX_VERSION", "2026.12.25")
 OPENCODE_VERSION = os.environ.get("OPENCODE_VERSION", "1.19.6")
 OPENCODE_PACKAGE = os.environ.get("OPENCODE_PACKAGE", "opencode-ai")
 # Vendor package names and versions verified against the packages' own npm
@@ -118,11 +119,11 @@ COPILOT_VERSION = os.environ.get("COPILOT_VERSION", "1.0.129")
 KILO_PACKAGE = "@kilocode/cli"
 KILO_VERSION = os.environ.get("KILO_VERSION", "7.11.3")
 QWEN_PACKAGE = "@qwen-code/qwen-code"
-QWEN_VERSION = os.environ.get("QWEN_VERSION", "0.31.0")
+QWEN_VERSION = os.environ.get("QWEN_VERSION", "0.35.1")
 GEMINI_PACKAGE = "@google/gemini-cli"
 GEMINI_VERSION = os.environ.get("GEMINI_VERSION", "0.74.1")
 DROID_PACKAGE = "@factory/cli"
-DROID_VERSION = os.environ.get("DROID_VERSION", "1.41.0")
+DROID_VERSION = os.environ.get("DROID_VERSION", "1.44.1")
 IFLOW_PACKAGE = "@iflow-ai/iflow-cli"
 IFLOW_VERSION = os.environ.get("IFLOW_VERSION", "0.5.19")
 REFERENCE_WORKER_AGENTS = frozenset({"codex", "claude", "opencode", "pi"})
@@ -155,7 +156,7 @@ HARNESS_EXECUTABLES = {
 # Ohne Optionen greift der Gateway-Default (agents.defaults.model.primary).
 # pi (2026-11-13): der pi-Harness war bisher NICHT in KNOWN_WRITER_HARNESS_IDS —
 # der add-on konnte ihn also nie generieren und ein pi-Entry in der config
-# war immer hand-edited (der Helper schützt hand-edits mit "operator wins").
+# war immer hand-edited (seit 2027-01-01 gewinnen Add-on-Optionen über Hand-Edits).
 # Der pi-Harness nutzt den FILE-Mechanismus (models.json + settings.json) und
 # kennt jetzt den vollen Gateway-Katalog (HCW-Fix: Provider-Key-Vererbung).
 
@@ -1306,15 +1307,216 @@ def restore_harness_writer_targets() -> bool:
         return False
 
 
+# --- harness-env wrapper bridge (2027-01-01) -------------------------------
+# The harness-config-writer plugin writes harness-env/<id>.env (mechanism B),
+# but nothing sourced those files: the acpx-generated claude/codex wrappers
+# pass process.env through untouched, so the env channel was dead weight.
+# The add-on now generates tiny POSIX sh wrappers that source the env file
+# and exec the real harness, and points acpx's agents.<id>.command at them.
+# State lives in harness-env/.wrapper-state.json so disabling the writer
+# restores the previous acpx agents entries exactly (operator commands are
+# never clobbered: only entries still pointing at our wrapper are replaced).
+def _harness_env_wrapper_dir() -> Path:
+    return ACPX_DIR / "harness-env"
+
+
+def _harness_env_wrapper_state() -> Path:
+    return _harness_env_wrapper_dir() / ".wrapper-state.json"
+
+
+HARNESS_ENV_WRAPPER_IDS = HARNESS_WRITER_ENV_IDS
+
+
+def _harness_binary(harness_id: str):
+    """Resolve the argv prefix that execs the harness, or None if missing."""
+    if harness_id == "claude":
+        wrapper = ACPX_DIR / "claude-agent-acp-wrapper.mjs"
+        if wrapper.is_file():
+            return ["node", str(wrapper)]
+        claude = shutil.which("claude")
+        return [claude] if claude else None
+    exe = shutil.which(harness_id)
+    return [exe] if exe else None
+
+
+def _harness_wrapper_path(harness_id: str) -> Path:
+    return _harness_env_wrapper_dir() / f"{harness_id}.sh"
+
+
+def _render_wrapper(harness_id: str, argv: list) -> str:
+    env_file = _harness_env_wrapper_dir() / f"{harness_id}.env"
+    exec_line = "exec " + " ".join(shlex.quote(a) for a in argv) + ' "$@"\n'
+    return (
+        "#!/bin/sh\n"
+        "# harness-config-writer (generated) — source the harness env file, then\n"
+        "# exec the real harness. Rewritten on every boot; do not edit.\n"
+        "set -eu\n"
+        f'ENV_FILE="{env_file}"\n'
+        'if [ -r "$ENV_FILE" ]; then\n'
+        "  set -a\n"
+        '  . "$ENV_FILE"\n'
+        "  set +a\n"
+        "fi\n"
+        + exec_line
+    )
+
+
+def _read_wrapper_state() -> dict:
+    try:
+        data = json.loads(_harness_env_wrapper_state().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_wrapper_state(state: dict) -> None:
+    wrapper_dir = _harness_env_wrapper_dir()
+    wrapper_dir.mkdir(parents=True, exist_ok=True)
+    tmp = _harness_env_wrapper_state().with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, _harness_env_wrapper_state())
+
+
+def _backup_config_once(config_path: Path, tag: str) -> None:
+    """Timestamped backup, keep the newest 3 of this tag."""
+    try:
+        backup = config_path.with_name(f"{config_path.name}.pre-{tag}-{int(time.time())}")
+        shutil.copy2(config_path, backup)
+        backups = sorted(
+            config_path.parent.glob(f"{config_path.name}.pre-{tag}-*"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for stale in backups[3:]:
+            try:
+                stale.unlink()
+            except OSError:
+                pass
+    except OSError as e:
+        log(f"WARN: could not back up {config_path} before harness-env wrapper edit: {e}")
+
+
+def _acpx_agents(config: dict):
+    return (
+        config.setdefault("plugins", {})
+        .setdefault("entries", {})
+        .setdefault("acpx", {})
+        .setdefault("config", {})
+        .setdefault("agents", {})
+    )
+
+
+def ensure_harness_env_wrappers() -> bool:
+    """Generate the env-sourcing wrappers and point acpx agents at them.
+
+    Add-on options win for the entries this function owns (GaRoN 2027-01-01:
+    add-on config beats hand edits). Manual acpx agent commands that we did
+    not install are left untouched unless they already point at a stale
+    wrapper of ours; the previous value is remembered in .wrapper-state.json
+    so `remove_harness_env_wrappers` can put it back.
+    """
+    ok = True
+    try:
+        config_path = CONFIG_DIR / "openclaw.json"
+        if not config_path.is_file():
+            log("INFO: no openclaw.json yet; harness-env wrappers deferred")
+            return True
+        config = read_json(config_path)
+        agents = _acpx_agents(config)
+        if not isinstance(agents, dict):
+            log("WARN: acpx agents config is not an object; harness-env wrappers not wired")
+            return False
+        state = _read_wrapper_state()
+        _harness_env_wrapper_dir().mkdir(parents=True, exist_ok=True)
+        os.chmod(_harness_env_wrapper_dir(), 0o700)
+        changed = False
+        for harness_id in HARNESS_ENV_WRAPPER_IDS:
+            argv = _harness_binary(harness_id)
+            if argv is None:
+                log(f"INFO: harness-env wrapper for '{harness_id}' skipped (binary not installed)")
+                continue
+            wrapper = _harness_wrapper_path(harness_id)
+            wrapper.write_text(_render_wrapper(harness_id, argv), encoding="utf-8")
+            os.chmod(wrapper, 0o755)
+            desired = {"command": str(wrapper), "args": []}
+            current = agents.get(harness_id)
+            if current == desired:
+                state.setdefault(harness_id, {"previous": None, "recorded": True})
+                continue
+            record = state.get(harness_id)
+            if not isinstance(record, dict):
+                record = {"previous": None, "recorded": False}
+            if not record.get("recorded"):
+                record["previous"] = current if isinstance(current, dict) else None
+                record["recorded"] = True
+            agents[harness_id] = desired
+            state[harness_id] = record
+            changed = True
+            log(f"INFO: acpx agent '{harness_id}' -> harness-env wrapper {wrapper}")
+        if changed:
+            _backup_config_once(config_path, "harness-wrappers")
+            write_json(config_path, config)
+        _write_wrapper_state(state)
+        return ok
+    except Exception as e:
+        log(f"WARN: harness-env wrapper wiring failed (fail-soft): {e}")
+        return False
+
+
+def remove_harness_env_wrappers() -> bool:
+    """Remove wrappers and restore previous acpx agent entries (writer OFF)."""
+    try:
+        state = _read_wrapper_state()
+        config_path = CONFIG_DIR / "openclaw.json"
+        if state and config_path.is_file():
+            config = read_json(config_path)
+            agents = (
+                config.get("plugins", {})
+                .get("entries", {})
+                .get("acpx", {})
+                .get("config", {})
+                .get("agents", {})
+            )
+            if isinstance(agents, dict):
+                changed = False
+                for harness_id, record in state.items():
+                    ours = {"command": str(_harness_wrapper_path(harness_id)), "args": []}
+                    if agents.get(harness_id) != ours:
+                        continue  # operator replaced it meanwhile — keep theirs
+                    previous = record.get("previous") if isinstance(record, dict) else None
+                    if previous is None:
+                        agents.pop(harness_id, None)
+                    else:
+                        agents[harness_id] = previous
+                    changed = True
+                if changed:
+                    _backup_config_once(config_path, "harness-wrappers-off")
+                    write_json(config_path, config)
+        removed = 0
+        for harness_id in HARNESS_ENV_WRAPPER_IDS:
+            path = _harness_wrapper_path(harness_id)
+            if path.is_file():
+                path.unlink()
+                removed += 1
+        state_path = _harness_env_wrapper_state()
+        if state_path.exists():
+            state_path.unlink()
+        log(f"INFO: harness-env wrappers removed ({removed} file(s); acpx agents restored)")
+        return True
+    except Exception as e:
+        log(f"WARN: harness-env wrapper removal failed (fail-soft): {e}")
+        return False
+
+
 # --- Add-on-Level-Harness-Defaults (GaRoN 2026-10-11) ----------------------
 # Einfache Add-on-Optionen (eine Zeile je Feld, geteilt über die Harnesses)
 # statt nur openclaw.json-Hand-Editing. run.sh exportiert die Optionen als
 # HARNESS_WRITER_*-ENVs; der Helper merged sie beim Writer-Enabled-Boot
 # additiv in plugins.entries['harness-config-writer'].config.harnesses.
 # base_url ist der AKTIVATOR (leer = nichts wird generiert — ADDITIV bleibt).
-# Aus der Generation fallende Entries werden nur entfernt, wenn sie exakt
-# dem zuletzt generierten Stand entsprechen ("never guess"):
-# operator-Hände gewinnen immer.
+# Add-on-Optionen gewinnen gegenüber Hand-Edits (GaRoN 2027-01-01); frühere
+# Werte werden geloggt, damit sie rekonstruierbar bleiben.
 WRITER_ADDON_DEFAULTS_MANAGER = "harness-config-writer"
 
 
@@ -1446,14 +1648,11 @@ def merge_addon_harness_defaults() -> None:
     """Merge the add-on harness defaults (HARNESS_WRITER_* envs) into
     plugins.entries['harness-config-writer'].config.harnesses.
 
-    Semantik (GaRoN-Regel verbatim befolgt):
+    Semantik (GaRoN-Regel 2027-01-01: add-on options win):
       - base_url leer → kompletter no-op (Feature OFF).
       - Entry noch nicht vorhanden → generiert aus den Optionen.
-      - Operator-Handeintrag existiert → UNBERÜHRT (operator wins, INFO).
-      - Vorher VON UNS generierter Entry UNVERÄNDERT → von aktuellen Optionen
-        aktualisiert/gelöscht (idempotenter Refresh, stale-cleanup).
-      - Vorher generierter Entry VOM OPERATOR GEÄNDERT → bleibt + WARN
-        (der Operator hat das Ownership übernommen; we never guess).
+      - Entry weicht ab (egal ob hand-editiert oder veraltet) → wird auf den
+        Options-Stand gesetzt; der vorherige Wert wird ins Log geschrieben.
       - Buch über generierte Entries: managed-defaults.json (unter
         CONFIG_DIR/harness-config-writer/), atomar, 0600 (kann apiKey halten).
     Fail-soft: Fehler → WARN, Boot läuft weiter."""
@@ -1489,17 +1688,24 @@ def merge_addon_harness_defaults() -> None:
         for harness_id, entry in desired.items():
             current = harnesses.get(harness_id)
             if isinstance(current, dict):
-                if current != managed.get(harness_id):
-                    log(f"INFO: harness '{harness_id}' is operator-owned "
-                        "(hand-edited since generation) — untouched")
-                    managed.pop(harness_id, None)
+                if current == entry:
+                    managed[harness_id] = entry
                     continue
-                if current != entry:
+                if current == managed.get(harness_id):
                     harnesses[harness_id] = json.loads(json.dumps(entry))
                     managed[harness_id] = entry
                     changed = True
                     log(f"INFO: refreshed generated harness '{harness_id}' "
                         "from add-on options")
+                    continue
+                # GaRoN 2027-01-01: add-on options win over hand edits. The
+                # previous value is logged so it can be recovered by hand.
+                log(f"WARN: harness '{harness_id}' was edited by hand; "
+                    f"add-on options win — previous value: "
+                    f"{json.dumps(current, sort_keys=True)}")
+                harnesses[harness_id] = json.loads(json.dumps(entry))
+                managed[harness_id] = entry
+                changed = True
             else:
                 harnesses[harness_id] = json.loads(json.dumps(entry))
                 managed[harness_id] = entry
@@ -1510,12 +1716,6 @@ def merge_addon_harness_defaults() -> None:
         # entry is byte-identical to what we generated (never guess).
         stale = [hid for hid in managed if hid not in desired]
         for harness_id in stale:
-            current = harnesses.get(harness_id)
-            if isinstance(current, dict) and current != managed[harness_id]:
-                log(f"INFO: harness '{harness_id}' was hand-edited after generation; "
-                    "NOT removing (operator wins)")
-                managed.pop(harness_id, None)
-                continue
             harnesses.pop(harness_id, None)
             managed.pop(harness_id, None)
             changed = True
@@ -1531,8 +1731,9 @@ def merge_addon_harness_defaults() -> None:
 
 
 def _prune_stale_addon_defaults() -> None:
-    """base_url off → previously generated entries are removed while untouched;
-    hand-edited ones stay (operator wins). Fail-soft."""
+    """base_url off → previously generated entries are removed. Add-on options
+    win (2027-01-01), so hand-edited generated entries are removed too; the
+    discarded value is logged. Fail-soft."""
     managed_path = _writer_managed_defaults_file()
     if not managed_path.is_file():
         return
@@ -1558,9 +1759,9 @@ def _prune_stale_addon_defaults() -> None:
         for harness_id, generated in previously.items():
             current = harnesses.get(harness_id)
             if isinstance(current, dict) and current != generated:
-                log(f"INFO: harness '{harness_id}' hand-edited after generation; "
-                    "NOT removing (operator wins)")
-                continue
+                log(f"INFO: harness '{harness_id}' was hand-edited; removing anyway "
+                    f"(base_url off, add-on options win). Previous value: "
+                    f"{json.dumps(current, sort_keys=True)}")
             if current is not None:
                 harnesses.pop(harness_id, None)
                 changed = True
@@ -1651,6 +1852,9 @@ def deploy_plugins() -> bool:
     ok = prune_native_codex_managed_project() and ok
     if writer_enabled:
         merge_addon_harness_defaults()
+        ok = ensure_harness_env_wrappers() and ok
+    else:
+        remove_harness_env_wrappers()
     return ok
 
 

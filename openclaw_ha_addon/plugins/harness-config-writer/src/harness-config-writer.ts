@@ -1537,13 +1537,22 @@ const ENV_MECHANISM: Record<
         "ANTHROPIC_SMALL_FAST_MODEL",
         nonEmpty(e.smallModel) ?? nonEmpty(e.model),
       ],
+      // Upstream-deprecated name (Claude Code docs: "[DEPRECATED] … Haiku-class
+      // model for background tasks"); ANTHROPIC_DEFAULT_HAIKU_MODEL is its
+      // documented successor. Both carry the same value so old AND new
+      // Claude Code builds resolve the background/Haiku route to the local
+      // backend; the legacy name stays for adapters that still read it.
+      [
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+        nonEmpty(e.smallModel) ?? nonEmpty(e.model),
+      ],
       // Multi-Model γ (dist-belegt): availableModels-Env — nur gesetzt bei
       // non-empty Liste; ANTHROPIC_MODEL ist/PRIORITÄT-1 bleibt der Default.
       [
         "CLAUDE_MODEL_CONFIG",
         Object.keys(modelConfig).length > 0 ? JSON.stringify(modelConfig) : undefined,
       ],
-    ], warnings, ["ANTHROPIC_MODEL", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_SMALL_FAST_MODEL", "CLAUDE_MODEL_CONFIG"]);
+    ], warnings, ["ANTHROPIC_MODEL", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_MODEL_CONFIG"]);
   },
   gemini: (e) => {
     const baseUrl = nonEmpty(e.baseUrl);
@@ -1855,7 +1864,9 @@ export function buildCodexModelCatalogJson(
     const autoCompactFactor = isOpenAi ? undefined : meta.autoCompactFactor;
     const compact = autoCompactFactor ? Math.round(nominal * autoCompactFactor) : undefined;
 
-    const description = meta.description ?? "Ollama model";
+    // N3 (BRIDGE §15.12): neutral text — vLLM/LocalAI/llama.cpp users must not
+    // get a false "Ollama" backend label in the codex picker.
+    const description = meta.description ?? `custom model ${id}`;
     const baseInstructions = resolveBaseInstructions(id, meta, warnings);
     const reasoning = buildReasoningLevels(meta);
     const inputModalities = meta.inputModalities ?? ["text"];
@@ -2507,6 +2518,9 @@ export function buildClaudeSettingsJson(
     ANTHROPIC_BASE_URL: baseUrl ? normalizeAnthropicBaseUrl(baseUrl) : undefined,
     ANTHROPIC_AUTH_TOKEN: apiKey,
     ANTHROPIC_SMALL_FAST_MODEL: smallModel,
+    // Successor of the upstream-deprecated ANTHROPIC_SMALL_FAST_MODEL (same
+    // value); kept in sync with the ENV mechanism for claude.
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: smallModel,
   };
   const availableModels = dedupeModelIds([
     ...(model ? [model] : []),
@@ -2561,7 +2575,12 @@ function manageClaudeSettingsJson(
     warnings.push(`claude: ${path} is not valid JSON; leaving intact`);
     return "note (customized, left intact)";
   }
-  const managedEnvKeys = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_SMALL_FAST_MODEL"];
+  const managedEnvKeys = [
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_SMALL_FAST_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  ];
   const nativeSettings = readNativeConfig(entry, warnings).settings;
   const generatedEnv = Object.fromEntries(
     managedEnvKeys
@@ -2843,10 +2862,9 @@ export function resolveHarnessProviderId(
   // Keep Codex stable across backend address changes. Other harnesses retain
   // their existing URL-derived fallback unchanged.
   const fallback = harnessId === "codex" ? "ollama" : deriveProviderId(baseUrl);
-  const finalize = (providerKey: string): string => providerKey;
-  if (explicit) return finalize(explicit);
+  if (explicit) return explicit;
   const inherited = normalized ? catalog?.providerKeyByBaseUrl.get(normalized) : undefined;
-  if (inherited) return finalize(inherited);
+  if (inherited) return inherited;
   const allCandidates = normalized ? catalog?.routeCandidatesByBaseUrl?.get(normalized) ?? [] : [];
   const modelCandidates = entry.model
     ? allCandidates.filter((candidate) => candidate.modelIds.includes(entry.model))
@@ -2864,7 +2882,7 @@ export function resolveHarnessProviderId(
     const api = entry.model ? candidate.modelApis[entry.model] ?? candidate.api : candidate.api;
     return api === expectedApi;
   });
-  if (matching.length === 1) return finalize(matching[0]!.providerKey);
+  if (matching.length === 1) return matching[0]!.providerKey;
   if (candidates.length > 0) {
     warnings.push(
       `${harnessId}: provider route is not a unique model+API match for ${entry.model} and ${expectedApi ?? "unspecified"}; ` +

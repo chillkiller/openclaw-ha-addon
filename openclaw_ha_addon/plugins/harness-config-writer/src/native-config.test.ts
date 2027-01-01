@@ -733,6 +733,8 @@ describe("foreign managed-state ownership", () => {
     expect(value.availableModels).toEqual(["operator-model"]);
     expect(value.env.ANTHROPIC_BASE_URL).toBe("http://new-host:8000");
     expect(value.env.ANTHROPIC_SMALL_FAST_MODEL).toBe("next-small");
+    // Documented successor of the upstream-deprecated ANTHROPIC_SMALL_FAST_MODEL.
+    expect(value.env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe("next-small");
     expect(value.env.CLAUDE_NATIVE_FLAG).toBe("changed");
     expect(value.compaction).toEqual({ enabled: false });
 

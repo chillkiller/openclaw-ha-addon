@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Each entry summarizes user-visible changes. Full engineering notes:
 [openclaw_ha_addon/CHANGELOG.md](openclaw_ha_addon/CHANGELOG.md).
 
+## [0.7.13.60] - 2027-01-01
+
+OpenClaw 2026.12.22 → 2026.12.25 (2026.12.22, 2026.12.23, 2026.12.24, 2026.12.25). Relevant here: chats and scheduled jobs recover more reliably after interruptions (12.22); busy-chat follow-ups, offline-message redelivery, plugin updates and model switching (12.23); **plugin installation from chat** (admin-gated ClawHub recommendations, Knowledge pages get versioning/undo, broader search; 12.24); completed replies survive a Gateway restart mid-delivery, scheduled jobs respect owner tool/app limits, exit code 78 on invalid config (12.25). No breaking changes for this add-on; no config migration. Pins refreshed: Qwen Code 0.35.1, Factory Droid 1.44.1, pnpm 12.31.0, **crawl4ai 0.9.7** (security floor raised); openclaw + @openclaw/acpx 2026.12.25; ciao stays 1.3.12.
+
+Add-on: the harness-config-writer env channel is real now. Per-harness env files (`harness-env/<id>.env`) are sourced by generated `harness-env/<id>.sh` wrappers that the add-on registers as acpx command overrides (`plugins.entries.acpx.config.agents.<id>.command`), so `harness_*` options take effect inside the actual harness process. Availability-gated on the harness binary being installed. **Add-on-wins semantics:** add-on options now override hand-edited `harnesses` entries (previous values are logged; previously such edits silently disabled the add-on options). unicode-guard re-verified against the 2026.12.25 dist (0 remnants / 17,644 files); ciao-mdns-guard applies cleanly.
+
 ## [0.7.13.59] - 2026-12-25
 
 **Fix:** Docker HEALTHCHECK now probes only the Ingress front door (nginx `:49200/api/health`); the gateway probe is gone. During the post-update image-activation/doctor window the gateway is down for up to ~30 min while nginx serves fine — the old probe marked the container unhealthy and the Supervisor SIGTERMed the app mid-repair (observed 2026-12-25, exit 143). The gateway is supervised internally by run.sh (backoff + auto doctor repair), so no Supervisor signal is needed for it.

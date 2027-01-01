@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 For a release-facing summary, see the root [CHANGELOG.md](../CHANGELOG.md).
 
+## [0.7.13.60] - 2027-01-01
+
+OpenClaw 2026.12.22 → 2026.12.25 (2026.12.22, 2026.12.23, 2026.12.24, 2026.12.25). Highlights:
+
+- Plugin installation from chat (admin-gated ClawHub recommendations); Knowledge pages get versioning/undo; broader conversation search; busy-chat follow-ups and offline-message redelivery; Interruption-tolerant delivery and scheduled jobs; scheduled jobs respect owner tool/app limits; exit code 78 on invalid config; Windows/SSH improvements.
+- **Harness env channel is live**: `harness-env/<id>.env` is now sourced through generated `harness-env/<id>.sh` wrappers registered as acpx command overrides; per-harness env (model/baseUrl/key) reaches the actual harness process. Missing binaries are skipped with an INFO. Disabling the writer removes the wrappers and restores previous acpx agent entries.
+- **Add-on options now win over hand edits** in `harnesses` (previous values are logged). Previously a hand edit silently disabled the add-on option for that harness.
+- ACP env writing kept in sync: `ANTHROPIC_DEFAULT_HAIKU_MODEL` (new name) is written alongside the deprecated `ANTHROPIC_SMALL_FAST_MODEL`; Codex model catalog description no longer falsely claims "Ollama".
+- Tests: new wrapper round-trip tests (source env → exec); stale "operator wins" expectations updated to add-on-wins. 265 tests OK.
+- unicode-guard re-verified against the 2026.12.25 dist (0 remnants / 17,644 files); ciao-mdns-guard applies cleanly. Gate: exit 0.
+
 ## [0.7.13.59] - 2026-12-25
 
 **Fix: container healthcheck no longer waits for the gateway.** The Docker HEALTHCHECK now probes only the Ingress front door (`http://localhost:49200/api/health`). Previously it additionally required the OpenClaw gateway `/healthz`; during the post-update image-activation/`doctor --fix` window (can take ~30 min) the gateway is down while nginx serves fine, Docker marked the container unhealthy, and the Supervisor SIGTERMed the add-on mid-repair (observed 2026-12-25, exit 143, repair restarted from scratch). The gateway is supervised by run.sh (restart with backoff + automatic doctor repair), so no Supervisor signal is needed for it.

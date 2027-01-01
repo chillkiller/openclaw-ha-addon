@@ -368,7 +368,11 @@ describe("codex writer", () => {
     expect(after).toBe(foreign); // byte-erhalten
   });
 
-  it("r2 branch: opencode unreadable file → NOTE with warning, never crash", () => {
+  // chmod 000 does not make a file unreadable for root (the usual add-on/test
+  // user) — the EACCES branch cannot be provoked there, so the case only runs
+  // unprivileged instead of failing on root with a wrong "customized" warning.
+  it.skipIf(typeof process.getuid === "function" && process.getuid() === 0)(
+  "r2 branch: opencode unreadable file → NOTE with warning, never crash", () => {
     const p = paths();
     const target = join(p.acpxDir, "opencode-home", "opencode.jsonc");
     mkdirSync(join(p.acpxDir, "opencode-home"), { recursive: true });
@@ -599,6 +603,8 @@ describe("env writer", () => {
     expect(env).not.toContain("ANTHROPIC_BASE_URL='http://localhost:11434/v1'");
     expect(env).toContain("ANTHROPIC_AUTH_TOKEN='tok'");
     expect(env).toContain("ANTHROPIC_SMALL_FAST_MODEL='glm-5.3-flash:cloud'");
+    // ANTHROPIC_DEFAULT_HAIKU_MODEL = documented successor of the deprecated name.
+    expect(env).toContain("ANTHROPIC_DEFAULT_HAIKU_MODEL='glm-5.3-flash:cloud'");
     expect(report.results[0].mechanism).toBe("env");
     // Secrets → 0600.
     expect(statSync(join(paths().acpxDir, "harness-env", "claude.env")).mode & 0o777).toBe(0o600);
@@ -706,6 +712,8 @@ describe("claude file writer", () => {
       ANTHROPIC_BASE_URL: "http://localhost:11434",
       ANTHROPIC_AUTH_TOKEN: "tok",
       ANTHROPIC_SMALL_FAST_MODEL: "glm-5.3-flash:cloud",
+      // Successor of the upstream-deprecated ANTHROPIC_SMALL_FAST_MODEL.
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "glm-5.3-flash:cloud",
     });
     expect(statSync(settingsPath).mode & 0o777).toBe(0o600);
     const claudeResult = report.results.find((r) => r.harnessId === "claude");
@@ -715,6 +723,8 @@ describe("claude file writer", () => {
   it("claude settings: smallModel falls back to model", () => {
     const json = JSON.parse(buildClaudeSettingsJson({ model: "m", baseUrl: "http://b" }, []));
     expect(json.env.ANTHROPIC_SMALL_FAST_MODEL).toBe("m");
+    // Documented successor of the upstream-deprecated ANTHROPIC_SMALL_FAST_MODEL.
+    expect(json.env.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe("m");
   });
 
   it("claude settings: native picker receives the deduplicated configured model catalog", () => {
@@ -1758,7 +1768,7 @@ describe("codex model metadata catalog (γ.1)", () => {
     expect(kimi).toMatchObject({
       slug: "kimi-k2.7-code:cloud",
       display_name: "kimi-k2.7-code:cloud",
-      description: "Ollama model",
+      description: "custom model kimi-k2.7-code:cloud",
       supported_reasoning_levels: [],
       shell_type: "unified_exec",
       visibility: "list",
@@ -2759,5 +2769,18 @@ describe("γ.2 Amendment-2 BUG-1..4", () => {
     const model = JSON.parse(built!.content).models[0];
     expect(model.context_window).toBe(1048576);
     expect(model.auto_compact_token_limit).toBeUndefined();
+  });
+});
+
+// Deep-dive 2027-01-01: contract gaps found against BRIDGE §15.1 / manifest.
+describe("harness-config-writer contract regressions (2027-01-01)", () => {
+  it("codex catalog description is backend neutral when the operator sets none (N3)", () => {
+    const warnings: string[] = [];
+    const built = buildCodexModelCatalogJson(["some-id"], new Map([
+      ["some-id", { contextWindow: 4096 }],
+    ]), warnings);
+    const model = JSON.parse(built!.content).models[0];
+    expect(model.description).toBe("custom model some-id");
+    expect(model.description).not.toMatch(/ollama/i);
   });
 });

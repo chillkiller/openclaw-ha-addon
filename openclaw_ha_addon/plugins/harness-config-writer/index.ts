@@ -109,6 +109,38 @@ export function resolvePluginConfig(api: OpenClawPluginApi): Record<string, unkn
   return null;
 }
 
+/**
+ * Wiring diagnostic (deep-dive 2027-01-01): on this add-on nothing sources
+ * the generated harness-env/<id>.env files (the acpx wrappers pass the gateway
+ * process env through, run.sh exports ANTHROPIC_* ambient). An ambient
+ * ANTHROPIC_* value that DIFFERS from harnesses.claude therefore means the
+ * entry does not reach Claude sessions as configured — report the divergence
+ * instead of staying silent about a config that has no visible effect.
+ * Pure function: returns one message per differing variable (no guessing which
+ * side the harness prefers; that is decided by the harness, not by HCW).
+ */
+export function claudeAmbientDivergence(
+  entry: unknown,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return [];
+  const rec = entry as Record<string, unknown>;
+  const str = (value: unknown): string | undefined =>
+    typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined;
+  const expected: [string, string | undefined][] = [
+    ["ANTHROPIC_MODEL", str(rec.model)],
+    ["ANTHROPIC_BASE_URL", str(rec.baseUrl)],
+    ["ANTHROPIC_AUTH_TOKEN", str(rec.apiKey) ?? "ollama"],
+  ];
+  const messages: string[] = [];
+  for (const [key, wanted] of expected) {
+    const ambient = env[key]?.trim();
+    if (!ambient || wanted === undefined || ambient === wanted) continue;
+    messages.push(`ambient ${key}='${ambient}' differs from harnesses.claude (${wanted}); harness-env/claude.env is not sourced on this host — check which value Claude sessions should use`);
+  }
+  return messages;
+}
+
 /** Idempotent Harness-Config-Deployment aus der eigenen Plugin-Entry-Config. */
 export function registerHarnessConfigDeployment(api: OpenClawPluginApi): void {
   try {
@@ -198,6 +230,12 @@ export function registerHarnessConfigDeployment(api: OpenClawPluginApi): void {
     for (const result of report.results) {
       for (const warning of result.warnings) {
         api.logger?.warn?.(`[${PLUGIN_ID}] harness ${result.harnessId}: ${warning}`);
+      }
+    }
+    const claudeResult = report.results.find((result) => result.harnessId === "claude");
+    if (claudeResult && claudeResult.mechanism !== "none") {
+      for (const message of claudeAmbientDivergence((harnesses as Record<string, unknown>).claude)) {
+        api.logger?.warn?.(`[${PLUGIN_ID}] harness claude: ${message}`);
       }
     }
 
